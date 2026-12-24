@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>本地模拟表单 · 仅测试</title></head>
+<body>
+<div id="app">
+  <form id="form">
+    <h1>本地模拟表单 · 仅测试</h1>
+    <div class="question"><div class="question-title"><span>*</span>学号</div><div class="question-content"><textarea></textarea></div></div>
+    <div class="question"><div class="question-title"><span>*</span>姓名</div><div class="question-content"><textarea></textarea></div></div>
+    <div class="question"><div class="question-title"><span>*</span>请填写手机号</div><div class="question-content"><input></div></div>
+    <div class="question"><div class="question-title"><span>*</span>我已确认符合岗位要求</div>
+      <div class="form-choice-radio"><div role="radio" aria-checked="false" tabindex="0">我已确认符合岗位要求（完成问卷后请留意扫码加群）</div></div>
+    </div>
+    <button type="button" id="submit">提交</button>
+    <div id="dialog" role="dialog" hidden>
+      <p>确认提交你的结果吗？</p>
+      <button type="button" id="cancel">取消</button><button type="button" id="confirm">确认</button>
+    </div>
+  </form>
+  <section id="result" hidden><h2>已提交</h2><p id="result-body"></p></section>
+</div>
+<script>
+  const form = document.getElementById('form');
+  const dialog = document.getElementById('dialog');
+  const result = document.getElementById('result');
+  let submitted = 0;
+  document.querySelectorAll('[role=radio]').forEach(r => r.addEventListener('click', () => {
+    r.setAttribute('aria-checked', 'true');
+  }));
+  document.getElementById('submit').addEventListener('click', () => {
+    dialog.hidden = false;
+  });
+  document.getElementById('cancel').addEventListener('click', () => dialog.hidden = true);
+  document.getElementById('confirm').addEventListener('click', () => {
+    submitted += 1;
+    dialog.hidden = true;
+    form.hidden = true;
+    result.hidden = false;
+    document.getElementById('result-body').textContent = '提交次数=' + submitted;
+    window.__submitted = submitted;
+  });
+</script>
+</body>
+</html>

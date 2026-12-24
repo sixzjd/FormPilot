@@ -1,0 +1,11 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+onlyBuiltDependencies:
+  - esbuild
+  - electron
+blockExoticSubdeps: false
+allowBuilds:
+  electron: true
+  electron-winstaller: true
+  esbuild: true

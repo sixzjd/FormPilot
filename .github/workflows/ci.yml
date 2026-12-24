@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm exec vitest run
+      - run: pnpm build
+      - name: Verify build artifacts
+        run: node scripts/verify-build.mjs
+
+  package:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            artifact: macos
+          - os: windows-latest
+            artifact: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Build unsigned review candidate (macOS)
+        if: runner.os == 'macOS'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm run package:mac
+      - name: Build unsigned review candidate (Windows)
+        if: runner.os == 'Windows'
+        env:
+          CSC_LINK: ''
+          CSC_KEY_PASSWORD: ''
+        run: pnpm run package:win
+      - name: Write checksums
+        shell: bash
+        run: node scripts/checksums.mjs release > "SHA256SUMS-${{ matrix.artifact }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-candidate-${{ matrix.artifact }}
+          path: |
+            release/*.dmg
+            release/*-x64.exe
+            SHA256SUMS-${{ matrix.artifact }}.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: package
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
