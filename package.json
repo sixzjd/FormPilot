@@ -36,6 +36,7 @@
   },
   "build": {
     "appId": "io.github.sixzjd.formpilot",
+    "afterPack": "./scripts/sign-mac.cjs",
     "productName": "FormPilot",
     "directories": {
       "output": "release"

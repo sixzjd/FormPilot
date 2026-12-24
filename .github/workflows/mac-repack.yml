@@ -1,0 +1,70 @@
+name: Rebuild macOS disk image
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Upload a separately named candidate to the matching existing release
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm run package:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - run: node scripts/verify-build.mjs
+      - name: Verify the app inside the final image
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          image="release/FormPilot-macOS-$version-arm64.dmg"
+          hdiutil verify "$image"
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
+          trap 'hdiutil detach "$mount"' EXIT
+          codesign --verify --deep --strict --verbose "$mount/FormPilot.app"
+          shasum -a 256 "$mount/FormPilot.app/Contents/Resources/app.asar" "$image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-image
+          path: release/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+  stage:
+    needs: build
+    if: inputs.stage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-image
+      - name: Stage without replacing either existing download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          files=(*.dmg)
+          [[ ${#files[@]} == 1 && "${files[0]}" =~ ^FormPilot-macOS-([0-9]+\.[0-9]+\.[0-9]+)-arm64\.dmg$ ]]
+          tag="v${BASH_REMATCH[1]}"
+          candidate="${files[0]%.dmg}-${GITHUB_RUN_ID}.dmg"
+          mv "${files[0]}" "$candidate"
+          gh release upload "$tag" "$candidate"
