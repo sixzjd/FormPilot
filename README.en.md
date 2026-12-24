@@ -21,7 +21,7 @@ Download the app from the [Releases page](https://github.com/sixzjd/FormPilot/re
 | System | How to run |
 | --- | --- |
 | Windows x64 | Download the file ending in `-x64.exe` and double-click it. |
-| macOS (Apple silicon) | Open the `.dmg` and drag `FormPilot.app` into Applications. |
+| macOS (Apple M-series) | Open the `.dmg` and drag `FormPilot.app` into Applications. |
 
 The current version is `0.1.0`. The test builds are unsigned. We recommend submitting manually on your first run.
 
@@ -66,9 +66,12 @@ Try the same link in your usual browser. If you also see “数据不存在” (
 
 ## Run from source
 
-The app uses Electron, React, TypeScript and Playwright Core. Development requires Node.js 24 and pnpm 11.9.0.
+The app uses Electron, React, TypeScript and Playwright Core.
+
+To run from source, install [Node.js 24 (includes npm)](https://nodejs.org/en/download). Open a terminal in the project root and use npm to install [pnpm 11.9.0](https://www.npmjs.com/package/pnpm/v/11.9.0). Then install the dependencies and start the app.
 
 ```bash
+npm install --global pnpm@11.9.0
 pnpm install --frozen-lockfile
 pnpm run package:dir
 pnpm start

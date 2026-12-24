@@ -21,7 +21,7 @@
 | 系统 | 如何运行 |
 | --- | --- |
 | Windows x64 | 下载以 `-x64.exe` 结尾的文件，双击运行。 |
-| macOS（Apple 芯片） | 打开 `.dmg`，将 `FormPilot.app` 拖入「应用程序」。 |
+| macOS（M芯片） | 打开 `.dmg`，将 `FormPilot.app` 拖入「应用程序」。 |
 
 当前版本为 `0.1.0`，测试包尚未签名。首次使用建议先手动提交。
 
@@ -66,9 +66,12 @@
 
 ## 从源码运行
 
-项目使用 Electron、React、TypeScript 和 Playwright Core。开发环境需要 Node.js 24 和 pnpm 11.9.0。
+项目使用 Electron、React、TypeScript 和 Playwright Core。
+
+如需从源码运行，请先安装 [Node.js 24（含 npm）](https://nodejs.org/zh-cn/download)。在项目根目录打开终端，用 npm 安装 [pnpm 11.9.0](https://www.npmjs.com/package/pnpm/v/11.9.0)，再安装依赖并启动应用。
 
 ```bash
+npm install --global pnpm@11.9.0
 pnpm install --frozen-lockfile
 pnpm run package:dir
 pnpm start
