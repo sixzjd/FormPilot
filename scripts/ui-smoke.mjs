@@ -152,13 +152,15 @@ try {
   if (await ev(`!!document.querySelector('.answerlib, .answerrow, input[placeholder*="个人信息"], input[placeholder*="新增一项信息名称"]')`)) throw new Error('personal-information module is still rendered');
   console.log('DIRECT_INPUTS', JSON.stringify(direct));
 
-  await ev(`(()=>{const rows=[...document.querySelectorAll('table tbody tr')]; const sel=(r,pick)=>{const s=r.querySelector('select'); const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set; const o=[...s.options].find(o=>pick(o.textContent)); if(!o) return 'missing'; set.call(s,o.value); s.dispatchEvent(new Event('change',{bubbles:true})); return o.textContent;}; return JSON.stringify([sel(rows[2],t=>t==='1 人')])})()`);
-  await sleep(500);
+  await ev(`document.querySelectorAll('table tbody tr')[2].querySelector('[role=combobox]').click()`);
+  await waitFor(`!!document.querySelector('[role=listbox]:popover-open')`, 'answer choices');
+  await ev(`[...document.querySelectorAll('[role=listbox]:popover-open [role=option]')].find(o=>o.textContent==='1 人').click()`);
+  await waitFor(`document.querySelectorAll('table tbody tr')[2].querySelector('[role=combobox]').textContent==='1 人'`, 'preselect on a locked form', 3000);
   for (const i of [0, 2]) {
     await ev(`document.querySelectorAll('table tbody tr .opt input')[${i}].click()`);
     await sleep(100);
   }
-  console.log('BOUND', await ev(`[...document.querySelectorAll('table tbody tr')].map(r=>{const s=r.querySelector('select'); return s ? s.options[s.selectedIndex]?.textContent : ''}).join(' | ')`));
+  console.log('BOUND', await ev(`[...document.querySelectorAll('table tbody tr')].map(r=>{return r.querySelector('[role=combobox]')?.textContent || ''}).join(' | ')`));
 
   if (!await ev(`document.querySelector('#auto-submit').disabled`)) throw new Error('missing agreement gate');
   await ev(`document.querySelector('#auto-agree').click()`);

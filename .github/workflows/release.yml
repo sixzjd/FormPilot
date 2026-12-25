@@ -1,13 +1,17 @@
-name: Publish private review build
+name: Stage verified release
 on:
   workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   publish:
-    if: github.event.repository.private && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -15,9 +19,10 @@ jobs:
           pattern: review-candidate-*
           merge-multiple: true
           path: staging
-      - name: Verify and publish both packages
+      - name: Verify both packages and create draft
         working-directory: staging/release
         env:
+          EXPECTED_VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -29,11 +34,6 @@ jobs:
           mac="FormPilot-macOS-$version-arm64.dmg"
           win="FormPilot-Windows-$version-x64.exe"
           test -s "$mac" && test -s "$win" || exit 1
-          test "$(gh api "repos/$GH_REPO" --jq .private)" = true
-          gh release create "v$version" "$mac" "$win" --target "$GITHUB_SHA" \
-            --title "FormPilot v$version" \
-            --notes 'macOS（Apple 芯片）请打开 DMG，将 FormPilot 拖入「应用程序」。Windows x64 请双击 EXE 运行。
-
-          测试版未签名。请先安装 Edge、Chrome 或其他兼容浏览器。首次使用建议手动提交。
-
-          Unsigned preview for Apple silicon Macs and Windows x64. Install a compatible browser such as Edge or Chrome before use. Manual submission is recommended for your first run.'
+          test "$version" = "$EXPECTED_VERSION"
+          gh release create "v$version" "$mac" "$win" --target "$GITHUB_SHA" --draft \
+            --title "FormPilot v$version" --notes "FormPilot v$version"

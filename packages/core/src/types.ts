@@ -7,6 +7,7 @@ export type Platform =
   | 'tencent_docs'
   | 'tencent_survey'
   | 'jinshuju'
+  | 'wjx'
   | 'wps_forms'
   | 'unknown';
 

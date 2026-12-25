@@ -1,12 +1,14 @@
+import { Dropdown, dropdownCss } from './Dropdown';
+import { Settings, type SettingsApi } from './Settings';
 import { agreementId, localDateTime, suggestedTime } from './choices';
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 interface Field { key: string; label: string; kind: string; required: boolean; value?: string; enabled: boolean; visible: boolean; options?: { id: string; label: string; selected: boolean; enabled: boolean }[] }
 interface Snapshot { platform: string; formId: string; title: string; login: string; collection: string; fields: Field[]; canSubmit: boolean; dialogs?: { kind: string; text: string; buttons: string[]; extraChoice?: boolean }[]; unknownDialog?: boolean; error?: string; openTimeHints?: { raw: string; at: number; hasYear: boolean }[] }
-declare global { interface Window { gah: { browser: { open(url: string): Promise<{ info: unknown; snapshot: Snapshot }>; snapshot(): Promise<Snapshot>; stop(): Promise<boolean> }; plan: { start(p: unknown): Promise<{ started: boolean }>; stop(): Promise<boolean>; onEvent(cb: (e: any) => void): () => void; onDone(cb: (r: any) => void): () => void } } } }
+declare global { interface Window { gah: { settings: SettingsApi; browser: { open(url: string): Promise<{ info: unknown; snapshot: Snapshot }>; snapshot(): Promise<Snapshot>; stop(): Promise<boolean> }; plan: { start(p: unknown): Promise<{ started: boolean }>; stop(): Promise<boolean>; onEvent(cb: (e: any) => void): () => void; onDone(cb: (r: any) => void): () => void } } } }
 
-const PLATFORMS: Record<string, string> = { tencent_docs: '腾讯文档', tencent_survey: '腾讯问卷', jinshuju: '金数据', wps_forms: 'WPS 表单', unknown: '未识别（不自动填写）' };
+const PLATFORMS: Record<string, string> = { tencent_docs: '腾讯文档', tencent_survey: '腾讯问卷', wjx: '问卷星', jinshuju: '金数据', wps_forms: 'WPS 表单', unknown: '未识别（不自动填写）' };
 const KINDS: Record<string, string> = { text: '单行文本', textarea: '多行文本', phone: '手机号', single: '单选', multiple: '多选', select: '下拉', confirm: '确认题' };
 const STATUS: Record<string, string> = { idle: '未启动', scheduled: '等待开放', waiting: '正在检查问卷', refreshing: '正在刷新页面', filling: '正在填写', awaiting_manual_submit: '已填好，请核对后提交', confirming: '正在核对并提交', submitted: '提交成功', submit_failed: '提交失败', submit_timeout: '提交超时', paused: '已暂停', unknown_result: '结果未知，请到问卷页面核对', cancelled: '已取消' };
 
@@ -194,6 +196,9 @@ function App() {
       <header>
         <h1><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="currentColor"/><path d="M11 9h14v18H11z" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round"/><path d="m14 18 3 3 5-6" fill="none" stroke="#acffdb" strokeWidth="2.4"/></svg>FormPilot</h1>
         <span className="muted">仅用于辅助信息确认</span>
+        <Settings blocked={running || busy} onClear={() => {
+          if (snap) { setSnap(null); resetForm(); setOpenedUrl(''); setError(''); }
+        }} />
       </header>
       <main>
         <section className="link card">
@@ -207,7 +212,7 @@ function App() {
             {error || snap?.error ? <p className="err">{error || snap?.error}</p>
              : changedUrl ? <p>链接已更改。打开新问卷会清空当前答案。</p>
              : snap ? <p className="meta"><strong>{snap.title || '未读到标题'}</strong> · {PLATFORMS[snap.platform] || PLATFORMS.unknown} · {collection} · {needsLogin ? '请在问卷窗口登录，再点“刷新”。' : snap.login === 'logged_in' ? '已登录' : '登录状态待确认'}</p>
-             : <p className="muted">支持腾讯文档、腾讯问卷、金数据和 WPS 表单。需要登录或验证时，请在新窗口完成。</p>}
+             : <p className="muted">支持腾讯文档、腾讯问卷、问卷星、金数据和 WPS 表单。需要登录或验证时，请在新窗口完成。</p>}
           </div>
         </section>
         <section className="card answers">
@@ -233,7 +238,9 @@ function App() {
                 {autoAgree && agreementId(f) ? <span className="meta">{f.options?.[0]?.label}</span> : f.kind === 'confirm' || f.kind === 'single' || f.kind === 'multiple' || f.kind === 'select' ? (
                   f.kind === 'multiple'
                     ? <div>{(f.options || []).map(o => <label key={o.id} className="opt"><input type="checkbox" checked={(confirmOptions[f.key] || '').split('|').includes(o.id)} onChange={e => { const cur = (confirmOptions[f.key] || '').split('|').filter(Boolean); setConfirmOptions({ ...confirmOptions, [f.key]: e.target.checked ? [...cur, o.id].join('|') : cur.filter(x => x !== o.id).join('|') }); }} />{o.label}</label>)}</div>
-                    : <div><select aria-label={f.label} value={confirmOptions[f.key] || ''} onChange={e => setConfirmOptions({ ...confirmOptions, [f.key]: e.target.value })}><option value="">请选择</option>{(f.options || []).map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select></div>
+                    : <Dropdown label={f.label} disabled={locked} value={confirmOptions[f.key] || ''}
+                        options={[{id:'',label:'请选择'}, ...(f.options || []).map(({id,label}) => ({id,label}))]}
+                        onChange={value => {setConfirmOptions({...confirmOptions, [f.key]:value}); setPlanError('');}}/>
                 ) : <div>
                   <input aria-label={f.label} placeholder="填写答案" autoComplete="off" value={bindings[f.key] || ''} onChange={e => setBindings({ ...bindings, [f.key]: e.target.value })} />
                 </div>}
@@ -303,7 +310,7 @@ function App() {
           }}>确认开启</button>
         </div>
       </dialog>
-      <style>{css}</style>
+      <style>{css + dropdownCss}</style>
     </div>
   );
 }
@@ -312,6 +319,7 @@ const css = `
 *{box-sizing:border-box}body{margin:0}body,button,input,select,label{user-select:text}
 .app{max-width:1160px;margin:auto;padding:0 32px 24px;overflow-wrap:anywhere}
 header,h1,h2,form,.check,.log-head,.log-head button{display:flex;align-items:center;gap:10px}
+header .gear{margin-left:auto;font-size:24px;padding:0;width:40px;min-height:36px;background:transparent;border-color:transparent;color:var(--muted)}header .gear:hover{background:#dbede6;color:var(--accent)}
 header{min-height:84px}h1,h2,p{margin:0}h1{font-size:23px}h1 svg{width:36px;color:var(--accent)}
 header span:first-of-type{border-left:1px solid #bbc9c6;padding-left:14px;margin-left:4px}
 .muted,small,footer,.log{color:var(--muted);font-size:13px;font-weight:400}

@@ -14,6 +14,10 @@ export function normalizeFormUrl(input: string): { platform: Platform; url: stri
   }
   let platform: Platform = 'unknown';
   let formId = '';
+  if (/^(?:www\.)?wjx\.(?:cn|com|top)$/.test(host) && !u.username && !u.password && !u.port) {
+    const id = u.pathname.match(/^\/(?:vm|vj|m|jq|hj|v)\/([a-z0-9_-]+)\.aspx\/?$/i)?.[1];
+    if (id) return { platform: 'wjx', formId: id, url: 'https://' + host + u.pathname };
+  }
   // Tencent Docs collection form, e.g. https://docs.qq.com/form/page/ID#/fill
   let m = host === 'docs.qq.com' ? u.pathname.match(/^\/form\/page\/([^/]+)\/?$/) : null;
   if (m?.[1]) {

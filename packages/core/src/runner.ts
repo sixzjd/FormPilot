@@ -323,12 +323,20 @@ export class PlanRunner {
         if (this.deps.signal?.aborted) return this.pause('已停止');
         if (b.kind === 'confirm' || b.kind === 'single' || b.kind === 'multiple' || b.kind === 'select') {
           const before = this.browser.snapshot ? await this.browser.snapshot(this.plan).catch(() => null) : null;
+          if (before) {
+            const changed = verifyBindings(this.plan, before);
+            if (changed) return this.pause(changed);
+          }
           const fBefore = before?.fields.find(f => f.key === b.questionKey);
           if (!fBefore) return this.pause('填写后无法读取页面，已暂停');
           const targets = acceptedOptions(fBefore, b);
           if (targets.length === 0) return this.pause('选项文字已变化，已暂停');
           for (const id of targets) {
-            const cur = (await this.browser.snapshot(this.plan)).fields.find(f => f.key === b.questionKey);
+            const current = await this.browser.snapshot(this.plan);
+            const changed = verifyBindings(this.plan, current);
+            if (changed) return this.pause(changed);
+            const cur = current.fields.find(f => f.key === b.questionKey);
+            if (!cur || !acceptedOptions(cur, b).includes(id)) return this.pause('选项文字已变化，已暂停');
             const o = cur?.options?.find(x => x.id === id);
             if (!o?.selected) {
               if (!this.browser.setOption) return this.pause('当前页面不支持可靠点击选项，已暂停');
@@ -346,6 +354,8 @@ export class PlanRunner {
     } catch {
       return this.pause('填写后无法读取页面，已暂停，请人工核对');
     }
+    const changed = verifyBindings(this.plan, snapshot);
+    if (changed) return this.pause(changed);
     const verified = verifyAnswers(this.plan, snapshot);
     if (!verified.ok) return this.pause('回读核对未通过：' + (verified.reason ?? '页面显示不一致'));
 

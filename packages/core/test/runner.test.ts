@@ -335,3 +335,18 @@ describe('one-plan submission authorization', () => {
     expect(record.attempt).toBeDefined();
   });
 });
+
+it('stops if a WJX follow-up question appears during filling', async () => {
+  const b = new FakeBrowser({collection:'open'});
+  const original = b.snapshot.bind(b);
+  b.snapshot = async plan => {
+    const snap = await original(plan);
+    snap.platform = 'wjx';
+    if (b.filled) snap.fields.push({...snap.fields[0]!,label:'新增问题', key:'q7'});
+    return snap;
+  };
+  const {record} = await runFake(makePlan({platform:'wjx', formUrl:'https://www.wjx.cn/vm/TEST.aspx',submission:autoPolicy}),b);
+  expect(b.filled).toBe(true);
+  expect(record.status).toBe('paused');
+  expect(b.calls).not.toContain('clickSubmit');
+});

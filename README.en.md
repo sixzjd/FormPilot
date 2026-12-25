@@ -4,13 +4,13 @@
 
 Ever missed out on a spot because you couldn’t fill out the form fast enough?
 
-Prepare your answers in FormPilot. When the form opens, the app fills them in for you. **You submit the form yourself by default.** You can also enable automatic submission for the current form.
+Prepare your answers in FormPilot. When the form opens, the app fills them in for you. **You submit the form yourself by default.** You can also enable automatic submission.
 
 > Some platforms hide questions until the form opens. If the app can’t read the questions in advance, it may not be able to fill out the form on schedule.
 
 ## Compatibility
 
-- **Platforms** — Tencent Docs Forms, Tencent Survey, Jinshuju and WPS Forms
+- **Platforms** — Tencent Docs Forms, Tencent Survey, Wenjuanxing (WJX), Jinshuju and WPS Forms
 - **Question types** — Short and long text, phone numbers, single and multiple choice, dropdowns and acknowledgments
 - **Browsers** — Supported browsers include Edge, Chrome, Chromium and Brave.
 
@@ -23,7 +23,7 @@ Download the app from the [Releases page](https://github.com/sixzjd/FormPilot/re
 | Windows x64 | Download the file ending in `-x64.exe` and double-click it. |
 | macOS (Apple M-series) | Open the `.dmg` and drag `FormPilot.app` into Applications. |
 
-The current version is `0.1.0`. The test builds are unsigned. We recommend submitting manually on your first run.
+The current version is `0.1.1`. The macOS app is ad hoc signed and has not been notarized by Apple. The Windows app is unsigned. We recommend submitting manually on your first run.
 
 1. **Open the form.** Paste the link for respondents and click **打开问卷**. If prompted, sign in or complete verification in the new window. Return to the app and click **刷新** to refresh.
 2. **Enter your answers.** Check that the choices match the form. If the page already contains different answers, the app pauses so you can review them.

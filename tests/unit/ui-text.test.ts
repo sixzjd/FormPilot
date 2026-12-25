@@ -115,6 +115,17 @@ run('renderer copyable interface text against a real Electron window', () => {
   });
 
   it('has no copy action in the header', async () => {
-    expect(await evaluate("document.querySelector('header button') === null")).toBe(true);
+    expect(await evaluate("Array.from(document.querySelectorAll('header button')).map(x=>x.getAttribute('aria-label'))")).toEqual(['设置']);
+    await evaluate("document.querySelector('header .gear').click()");
+    for (let i=0; i<40; i++) {
+      if (await evaluate("!!document.querySelector('dialog.settings[open] [role=combobox]')")) break;
+      await wait(75);
+    }
+    expect(await evaluate("document.querySelector('dialog.settings').innerText")).toContain('独立浏览器 Cookie 和缓存');
+    await evaluate("document.querySelector('dialog.settings').close()");
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ',', code: 'Comma', modifiers: 4 });
+    await wait(150);
+    expect(await evaluate("document.querySelector('dialog.settings').open")).toBe(true);
+    await evaluate("document.querySelector('dialog.settings').close()");
   });
 });

@@ -21,12 +21,51 @@ it.skipIf(!executablePath)('gates submission on agreement and per-plan permissio
         writeText: async (text: string) => { Object.assign(window, { copied: text }); },
       }});
       Object.assign(window, { gah: {
+        settings: {
+          onOpen: (cb: unknown) => { Object.assign(window, {openSettings:cb}); return () => {}; },
+          get: async () => ({version:'0.1.1', choices:['Microsoft Edge'],selected:'auto'}),
+          choose: async (v: string) => v,
+          clear: async (scope:string) => document.body.dataset.cleared = scope,
+        },
         browser: { open: async () => ({ snapshot }) },
         plan: { onEvent: () => () => {}, onDone: (cb: unknown) => { Object.assign(window, { done: cb }); return () => {}; },
           start: async (p: unknown) => { Object.assign(window, { started: p }); return { started:true }; } },
       } });
     });
     await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+    const gear = page.getByRole('button', {name:'设置',exact:true});
+    await gear.click();
+    expect((await gear.boundingBox())!.x).toBeGreaterThan(900);
+    const picker = page.getByRole('combobox',{name:'独立浏览器'});
+    await page.getByText('版本 0.1.1').waitFor();
+    await page.getByRole('button',{name:'Github'}).waitFor();
+    await picker.click();
+    await page.keyboard.press('Escape');
+    expect(await picker.getAttribute('aria-expanded')).toBe('false');
+    await picker.press('ArrowDown');
+    await picker.press('End');
+    await picker.press('Enter');
+    await page.getByText('下次打开问卷时生效').waitFor();
+    await page.getByRole('button',{name:'清理',exact:true}).click();
+    await page.getByRole('checkbox',{name:/Cookie/}).check();
+    await page.getByRole('button',{name:'返回设置'}).click();
+    expect(await page.getByRole('dialog',{name:'设置'}).isVisible()).toBe(true);
+    expect(await page.locator('body').getAttribute('data-cleared')).toBeNull();
+    await page.getByRole('button',{name:'清理',exact:true}).click();
+    const clear = page.getByText('确认清理');
+    expect(await clear.isDisabled()).toBe(true);
+    await page.getByRole('checkbox',{name:/缓存/}).check();
+    await page.getByRole('button',{name:'取消',exact:true}).click();
+    expect(await page.locator('body').getAttribute('data-cleared')).toBeNull();
+    await page.getByRole('button',{name:'清理',exact:true}).click();
+    await page.getByRole('checkbox',{name:/缓存/}).check();
+    await clear.click();
+    await page.getByText('缓存已清理').waitFor();
+    expect(await page.locator('body').getAttribute('data-cleared')).toBe('cache');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as any).openSettings());
+    await page.getByText('检查更新').waitFor();
+    await page.getByRole('button',{name:'关闭设置'}).click();
     const copy = page.getByRole('button', { name: '一键复制' });
     expect(await copy.isDisabled()).toBe(true);
     await page.getByLabel('问卷链接').fill('https://example.invalid/test');

@@ -41,9 +41,13 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
   const CANCEL_LABELS = ['取消', '再想想', '暂不提交'];
   const SUBMIT_LABELS = ['提交', '立即提交', '提交问卷', '提交报名', '提交表单', '提交结果'];
   const compact = (raw: string): string => raw.replace(/\s+/g, '');
+  const wjxHost = /^(?:www\.)?wjx\.(?:cn|com|top)$/.test(location.hostname);
+  const wjxId = wjxHost ? location.pathname.match(/^\/(?:vm|vj|m|jq|hj|v)\/([a-z0-9_-]+)\.aspx\/?$/i)?.[1] : undefined;
+  const wjxResult = wjxHost && /^\/wjx\/join\/complete\.aspx$/i.test(location.pathname);
+  const wjxRow = (el: Element) => wjxId ? el.closest('.ui-radio, .ui-checkbox') : null;
   const tenantForm = location.hostname.endsWith('.jsjform.com') && /^\/f\/[A-Za-z0-9_-]+\/?$/.test(location.pathname);
   const statsPage = location.hostname === 'docs.qq.com' && /^#\/result(?:[/?]|$)/.test(location.hash);
-  const QUESTION_CONTAINERS = (tenantForm ? '[class*="j-field-field_"], ' : '') + '.question, .field, .ant-form-item, .form-item, .question-item, .form-question, .j-form-item, .field-item, .question-wrapper, .form-group-question, .ksapc-questions-write-container';
+  const QUESTION_CONTAINERS = wjxId ? '.field[topic]' : (tenantForm ? '[class*="j-field-field_"], ' : '') + '.question, .field, .ant-form-item, .form-item, .question-item, .form-question, .j-form-item, .field-item, .question-wrapper, .form-group-question, .ksapc-questions-write-container';
 
   // ---------- dialogs ----------
   const dialogSelectors = '[role="dialog"], [role="alertdialog"], .dui-modal, .ant-modal, .modal, [class*="modal-container"], [class*="modal-dialog"], [class*="submit-dialog"], [class*="confirm-dialog"]';
@@ -91,6 +95,8 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
     // Ant Design hides the native radio/checkbox input and draws its visible
     // label wrapper instead. It is still a real control the user can click.
     if (el.matches('input[type="radio"], input[type="checkbox"]')) {
+      const row = wjxRow(el);
+      if (row) return visible(row);
       const lab = el.closest('label');
       return !!lab && visible(lab);
     }
@@ -114,7 +120,7 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
   const labelFor = (container: Element): string | null => {
     // WPS question title container includes a helper note ("如：2023级");
     // use the explicit main title element so question identity stays stable.
-    const explicit = container.querySelector('.ksapc-question-title-title');
+    const explicit = container.querySelector(wjxId ? '.topichtml' : '.ksapc-question-title-title');
     if (explicit && visible(explicit)) {
       const t = cleanLabel(textOf(explicit));
       if (t) return t;
@@ -135,6 +141,7 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
     return null;
   };
   const isRequired = (container: Element): boolean => {
+    if (wjxId && container.getAttribute('req') === '1') return true;
     if (container.querySelector('[aria-required="true"], [required], [class*="required"]')) return true;
     const cls = String(container.className || '');
     if (/required|must/i.test(cls)) return true;
@@ -166,6 +173,8 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
       if (aria) return aria.trim();
       return '';
     }
+    const row = wjxRow(el);
+    if (row) return textOf(row.querySelector('.label, label'));
     const native = el as HTMLInputElement;
     if (native.id) {
       const lab = document.querySelector('label[for="' + CSS.escape(native.id) + '"]');
@@ -177,7 +186,7 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
     return par ? textOf(par) : '';
   };
   const optionSelected = (el: Element): boolean => {
-    if (el instanceof HTMLInputElement) return el.checked;
+    if (el instanceof HTMLInputElement) return el.checked || !!wjxRow(el)?.querySelector('.jqchecked');
     return el.getAttribute('aria-checked') === 'true' || el.classList.contains('checked') || el.classList.contains('selected') ||
       el.className.toString().includes('checked') || el.closest('label')?.className.toString().includes('checked') || false;
   };
@@ -204,7 +213,7 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
     cands = cands.filter(el => !cands.some(other => other !== el && other.contains(el)));
     // Containers must have a title or recognised class.
     const withTitles = cands.filter(c => labelFor(c) !== null);
-    if (withTitles.length) return withTitles;
+    if (wjxId || withTitles.length) return withTitles;
     // Generic fallback: climb from each visible control to a nearby ancestor that has a visible label.
     const groups: Element[] = [];
     for (const c of Array.from(document.querySelectorAll(controlSelector)).filter(visible)) {
@@ -227,7 +236,7 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
       const controls = controlsIn(container);
       const kind = fieldKind(label, controls, container);
       // Key from stable per-form question structure (visible question ordinal); never reorder-dependent random ids.
-      const key = 'q' + i;
+      const key = 'q' + (wjxId ? container.getAttribute('topic') : i);
       if (usedKeys.has(key)) return;
       usedKeys.add(key);
       const options: Array<Record<string, unknown>> = [];
@@ -251,10 +260,10 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
         const combo = controls.find(c => c.getAttribute('role') === 'combobox');
         if (sel) {
           Array.from(sel.options).forEach((o, idx) => {
-            if (!o.label) return;
+            if (!o.label || (wjxId && idx === 0 && (!o.value || /^[-—\s]*请选择/.test(o.label)))) return;
             options.push({ id: 'o' + idx, label: o.label.trim(), selected: o.selected, enabled: !o.disabled });
           });
-          value = sel.options[sel.selectedIndex]?.label?.trim() ?? '';
+          value = String(options.find(o => o.selected)?.label ?? '');
           enabled = !sel.disabled;
           visibleFlag = visible(sel);
         } else {
@@ -292,7 +301,7 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
   };
   const submitButton = (): HTMLButtonElement | null => {
     const dialogs = visibleDialogElements();
-    const btns = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"]')) as HTMLButtonElement[];
+    const btns = Array.from(document.querySelectorAll(wjxId ? '#ctlNext, #submit_button, #divSubmit .submitbtn, #divSubmit input[type=submit]' : 'button, [role="button"], input[type="submit"]')) as HTMLButtonElement[];
     for (const b of btns) {
       if (!visible(b)) continue;
       if (dialogs.some(d => d.contains(b))) continue;
@@ -307,6 +316,17 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
   const headerLoginVisible = (): boolean => {
     const els = Array.from(document.querySelectorAll('button, a, [role="button"]')).filter(visible);
     return els.some(e => /^(登录腾讯文档|登录|立即登录|请登录)$/.test(textOf(e)));
+  };
+  const unsupportedWjx = () => {
+    if (!wjxId) return false;
+    return Array.from(document.querySelectorAll('.field[topic]')).filter(visible).some(field => {
+      const type = field.getAttribute('type');
+      if (type && !['1', '2', '3', '4', '7'].includes(type)) return true;
+      const controls = controlsIn(field);
+      const choices = controls.filter(c => c.matches('input[type=radio], input[type=checkbox]'));
+      return !labelFor(field) || (choices.length ? choices.length !== controls.length ||
+        choices.some(c => !optionLabel(c)) : controls.length !== 1);
+    });
   };
   const inspect = () => {
     const body = bodyText();
@@ -329,7 +349,9 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
     else login = fields.length > 0 ? 'logged_in' : 'unknown';
 
     const submit = submitButton();
-    const lockedByPrompt = includesAny(body, LOCKED_PROMPTS) || dialogs.some(d => d.kind === 'collection_not_started');
+    const unsupported = unsupportedWjx();
+    const multiPage = wjxId && !submit && fields.length && Array.from(document.querySelectorAll('#divNext, #ctlNext, .nextpage')).some(el => visible(el) && /下一页/.test(textOf(el)));
+    const lockedByPrompt = (wjxId && /问卷还未开始|问卷未到开始时间|问卷尚未发布/.test(body)) || includesAny(body, LOCKED_PROMPTS) || dialogs.some(d => d.kind === 'collection_not_started');
     const submittedByUrl = /^#\/(?:submit-result|submit-success)(?:[/?]|$)/.test(location.hash) || /\/submit-success\/?$/.test(location.pathname);
     const notices = Array.from(document.querySelectorAll('[role="alert"], [role="status"], .ant-message, .toast, .error-message, .ant-form-item-explain-error'))
       .filter(visible).map(textOf);
@@ -337,15 +359,16 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
     if (!fields.length && !submit) notices.push(body.trim());
     const submitError = notices.some(t => /^(?:提示[：:]?\s*)?(?:提交超时|请求超时|提交请求超时)/.test(t)) ? 'timeout'
       : notices.some(t => /^(?:提示[：:]?\s*)?(?:提交失败|提交未成功|未提交成功|无法提交|提交不成功|填写失败|请填写必填项)/.test(t)) ? 'failed' : undefined;
-    const submittedByText = includesAny(body, SUBMITTED_PROMPTS);
+    const submittedByText = includesAny(body, SUBMITTED_PROMPTS) ||
+      (wjxResult && /答卷已经提交|答卷已提交|感谢您的参与|问卷已完成/.test(body));
     let collection: 'locked' | 'open' | 'closed' | 'submitted' | 'unknown' = 'unknown';
-    if (submitError || statsPage || dialogs.some(d => d.kind === 'submit_confirm' || d.kind === 'other')) collection = 'unknown';
+    if (unsupported || multiPage || submitError || statsPage || dialogs.some(d => d.kind === 'submit_confirm' || d.kind === 'other')) collection = 'unknown';
     else if (submittedByUrl) collection = 'submitted';
     // Generic "submitted" words can appear in a question or notice. Only trust
     // the result screen when a submit control is gone AND no editable fields remain.
     else if (submittedByText && !submit && editables.length === 0) collection = 'submitted';
     else if (login === 'login_required') collection = 'unknown';
-    else if (includesAny(body, CLOSED_PROMPTS)) collection = 'closed';
+    else if ((wjxId && /问卷已停止|问卷已到期|问卷已被暂停|问卷已被删除/.test(body)) || includesAny(body, CLOSED_PROMPTS)) collection = 'closed';
     else if (lockedByPrompt) collection = 'locked';
     else if (submit && editables.length > 0) collection = 'open';
     else if (fields.length > 0 && fields.some(f => f.visible === true)) collection = 'locked';
@@ -356,11 +379,13 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
     const platform = detectPlatformClient(url);
     const formId = detectFormIdClient(url);
     return { platform, formId, url, title, login, collection, fields, dialogs, unknownDialog, submitError,
+      ...(unsupported || multiPage ? { error: '这份问卷有分页或暂不支持的题型，请在问卷窗口手动填写。' } : {}),
       canSubmit: !!submit && collection === 'open' };
   };
   const detectPlatformClient = (url: string): string => {
     try {
       const u = new URL(url); const h = u.hostname.toLowerCase();
+      if (wjxId || wjxResult) return 'wjx';
       if (h === 'docs.qq.com' && u.pathname.startsWith('/form/')) return 'tencent_docs';
       if (h === 'wj.qq.com') return 'tencent_survey';
       if (tenantForm || h === 'jinshuju.net' || h === 'jinshuju.com' || h === 'jsj.top' || h.endsWith('.jinshuju.net')) return 'jinshuju';
@@ -371,6 +396,7 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
   const detectFormIdClient = (url: string): string => {
     try {
       const u = new URL(url);
+      if (wjxId) return wjxId;
       if (u.hostname === 'docs.qq.com') return u.pathname.match(/\/form\/page\/([^/]+)/)?.[1] || '';
       if (u.hostname === 'wj.qq.com') return u.pathname.replace(/\/+$/, '').split('/').filter(Boolean).slice(-2).join('/');
       const parts = u.pathname.split('/').filter(Boolean); const i = parts.indexOf('f');
@@ -384,11 +410,12 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
   if (action === 'inspect') return inspect();
   if (action === 'getBodyText') return bodyText();
 
+  if (unsupportedWjx()) throw new Error('问卷题型暂不支持');
   if (statsPage) throw new Error('当前是腾讯文档统计页，请打开填写链接');
   const findField = (questionKey: string): { container: Element; label: string; kind: string } | null => {
     const containers = collectCandidateContainers();
-    const idx = Number(String(questionKey).replace(/^q/, ''));
-    const container = containers[idx];
+    const container = wjxId ? containers.find(c => 'q' + c.getAttribute('topic') === questionKey)
+      : containers[Number(questionKey.replace(/^q/, ''))];
     if (!container) return null;
     const label = labelFor(container);
     if (!label) return null;
@@ -437,6 +464,13 @@ export function runInPage(action: EngineAction, arg: EngineArg = {}): unknown {
     const opt = els[Number(String(arg.optionId).replace(/^o/, ''))];
     if (!opt) throw new Error('找不到选项');
     if (optionSelected(opt)) return true;
+    const row = wjxRow(opt);
+    if (row) {
+      const target = row.querySelector<HTMLElement>('.jqradio, .jqcheck, .label');
+      if (!target || !visible(row) || !optionEnabled(opt)) throw new Error('选项不可用');
+      target.click();
+      return true;
+    }
     const clickTarget = opt.matches('input[type="radio"], input[type="checkbox"]')
       ? (opt.closest('label') || opt) : opt;
     (clickTarget as HTMLElement).click();

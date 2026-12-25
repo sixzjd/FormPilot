@@ -1,11 +1,13 @@
+import { browserChoices, preference, clearBrowserData } from './browserSettings.js';
+import { installAppMenu } from './appMenu.js';
 import { formEntryUrl } from '@gah/browser-driver';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { DedicatedBrowser, DedicatedFormPage } from '@gah/browser-driver';
 import { normalizeFormUrl, PlanRunner, redactForLog, submissionPolicyError, TaskJournal, type FormPlan, type RunRecord, type SubmitAttempt } from '@gah/core';
 
-const SUPPORTED = new Set(['tencent_docs', 'tencent_survey', 'jinshuju', 'wps_forms']);
+const SUPPORTED = new Set(['tencent_docs', 'tencent_survey', 'jinshuju', 'wjx', 'wps_forms']);
 // Test-only doorway: never enabled in normal runs. Only loopback http forms are accepted,
 // and only when the optional test gate is expressly turned on by the runner.
 const LOCAL_TEST = process.env.GAH_LOCAL_TEST === '1';
@@ -31,10 +33,17 @@ function broadcast(channel: string, payload: unknown): void {
  * reads or copies cookies.
  */
 async function ensureBrowser(): Promise<DedicatedBrowser> {
-  if (browser) return browser;
+  const choice = await preference(app.getPath('userData'));
+  const selected = browserChoices().get(choice);
+  if (browser && browserChoice === choice) return browser;
+  if (browser) await releaseBrowser();
   const dir = join(app.getPath('userData'), 'browser-profile');
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const launched = await DedicatedBrowser.launch({ profileDir: dir });
+  const launched = selected ? await DedicatedBrowser.launch({
+    executablePath: selected,
+    profileDir: selected === browserChoices().values().next().value ? dir : dir + '-' + basename(selected),
+  }) : await DedicatedBrowser.launch({ profileDir: dir });
+  browserChoice = choice;
   browser = launched;
   launched.context.once('close', () => {
     if (browser === launched) browser = undefined;
@@ -69,22 +78,42 @@ function validatePlan(raw: unknown): FormPlan {
   return p as FormPlan;
 }
 
+let browserChoice = 'auto';
+let changingBrowser = false;
+async function exclusive<T>(action: () => Promise<T>) {
+  if (activeRun || changingBrowser) throw new Error('请等当前操作完成后再试。');
+  changingBrowser = true;
+  try { return await action(); } finally { changingBrowser = false; }
+}
+
 function registerIpc(): void {
+  const root = app.getPath('userData');
+  ipcMain.handle('settings:get', async () => ({
+    version: app.getVersion(), choices: [...browserChoices().keys()], selected: await preference(root),
+  }));
+  ipcMain.handle('settings:choose', (_e, value: string) => exclusive(() => preference(root, value)));
+  ipcMain.handle('settings:clear', (_e, scope: unknown) => exclusive(async () => {
+    if (scope !== 'cache' && scope !== 'cookies' && scope !== 'both') throw new Error('请选择要清理的数据。');
+    await releaseBrowser();
+    await clearBrowserData(root, scope);
+  }));
   ipcMain.handle('browser:open', async (_e, rawUrl: unknown) => {
     if (activeRun) throw new Error('已有计划在运行，请先停止');
     if (typeof rawUrl !== 'string' || rawUrl.length > 2048) throw new Error('请粘贴完整的问卷链接。');
     const info = normalizeFormUrl(rawUrl);
     if (!rawUrl.startsWith('https://') && !isLoopbackTestUrl(rawUrl)) throw new Error('请使用 https:// 开头的问卷链接。');
-    if (!SUPPORTED.has(info.platform) && !(isLoopbackTestUrl(rawUrl) && info.platform === 'unknown')) throw new Error('暂不支持这个平台，请使用腾讯文档、腾讯问卷、金数据或 WPS 表单的填写链接。');
-    const b = await ensureBrowser();
-    await b.open(formEntryUrl(rawUrl));
-    const page = new DedicatedFormPage(b);
-    await page.settle();
-    const snap = await page.snapshot({} as never);
-    if (snap.platform === 'tencent_docs' && /^#\/result(?:[/?]|$)/.test(new URL(snap.url).hash)) {
-      return { info, snapshot: { ...snap, error: '当前是统计页，请复制收集表的填写链接，或在浏览器中切换到填写页后点击“刷新”' } };
-    }
-    return { info, snapshot: snap };
+    if (!SUPPORTED.has(info.platform) && !(isLoopbackTestUrl(rawUrl) && info.platform === 'unknown')) throw new Error('暂不支持这个平台，请使用腾讯文档、腾讯问卷、问卷星、金数据或 WPS 表单的填写链接。');
+    return exclusive(async () => {
+      const b = await ensureBrowser();
+      await b.open(formEntryUrl(rawUrl));
+      const page = new DedicatedFormPage(b);
+      await page.settle();
+      const snap = await page.snapshot({} as never);
+      if (snap.platform === 'tencent_docs' && /^#\/result(?:[/?]|$)/.test(new URL(snap.url).hash)) {
+        return { info, snapshot: { ...snap, error: '当前是统计页，请复制收集表的填写链接，或在浏览器中切换到填写页后点击“刷新”' } };
+      }
+      return { info, snapshot: snap };
+    });
   });
 
   ipcMain.handle('browser:snapshot', async () => {
@@ -96,6 +125,7 @@ function registerIpc(): void {
   ipcMain.handle('browser:stop', async () => true);
 
   ipcMain.handle('plan:start', async (_e, raw: unknown) => {
+    if (changingBrowser) throw new Error('请等当前操作完成后再试。');
     if (activeRun) throw new Error('已有计划在运行，请先停止');
     const plan = validatePlan(raw);
     const b = browser;
@@ -118,6 +148,7 @@ function registerIpc(): void {
       broadcast('plan:event', redactForLog({ at: Date.now(), status: 'scheduled', message: `已恢复此前自动刷新次数：${priorRefreshes} / 3（本次重启不获得额外刷新额度）` }));
     }
     if (activeRun) throw new Error('已有计划在运行，请先停止');
+    if (changingBrowser || browser !== b) throw new Error('请重新打开问卷。');
     activeRun = { controller, planId: plan.id };
     const runner = new PlanRunner(plan, new DedicatedFormPage(b), {
       signal: controller.signal,
@@ -150,6 +181,7 @@ app.whenReady().then(() => {
     width: 1120, height: 800, minWidth: 570, minHeight: 540, title: 'FormPilot',
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  installAppMenu(mainWindow, LOCAL_TEST);
   void mainWindow.loadFile(join(__dirname, 'renderer', 'index.html'));
   app.on('window-all-closed', () => app.quit());
 });

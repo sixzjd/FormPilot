@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stage as a draft release (must match package.json)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -34,7 +39,7 @@ jobs:
 
   package:
     needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.event.repository.private
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.version != ''
     strategy:
       fail-fast: false
       matrix:
@@ -55,11 +60,23 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Build unsigned review candidate (macOS)
+      - name: Build ad hoc signed macOS image
         if: runner.os == 'macOS'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: pnpm run package:mac
+      - name: Verify the app inside the final image
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          image="release/FormPilot-macOS-$version-arm64.dmg"
+          hdiutil verify "$image"
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
+          trap 'hdiutil detach "$mount"' EXIT
+          codesign --verify --deep --strict --verbose "$mount/FormPilot.app"
+          shasum -a 256 "$mount/FormPilot.app/Contents/Resources/app.asar" "$image"
       - name: Build unsigned review candidate (Windows)
         if: runner.os == 'Windows'
         env:
@@ -84,3 +101,5 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ inputs.version }}

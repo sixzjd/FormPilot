@@ -14,7 +14,7 @@ const MAC_BROWSERS = [
   '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
 ];
 
-function installedBrowsers(): string[] {
+export function installedBrowsers(): string[] {
   const candidates: string[] = [];
   if (process.platform === 'darwin') candidates.push(...MAC_BROWSERS, ...MAC_BROWSERS.map(path => join(homedir(), path)));
   if (process.platform === 'win32') {

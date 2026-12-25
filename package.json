@@ -1,8 +1,8 @@
 {
   "name": "formpilot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "FormPilot 跨平台问卷辅助器（腾讯文档收集表、腾讯问卷、金数据、WPS 表单）",
+  "description": "FormPilot 跨平台问卷辅助器（腾讯文档收集表、腾讯问卷、问卷星、金数据、WPS 表单）",
   "main": "dist/main.cjs",
   "license": "MIT",
   "scripts": {

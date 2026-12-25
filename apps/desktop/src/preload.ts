@@ -1,6 +1,29 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('gah', {
+  settings: {
+    get: () => ipcRenderer.invoke('settings:get'),
+    choose: (name: string) => ipcRenderer.invoke('settings:choose', name),
+    clear: (scope: string) => ipcRenderer.invoke('settings:clear', scope),
+    update: () => ipcRenderer.invoke('settings:update'),
+    link: (target: string) => ipcRenderer.invoke('settings:link', target),
+    onOpen: (open: () => void) => {
+      const handler = () => open();
+      ipcRenderer.on('settings:open', handler);
+      const shortcut = (event: KeyboardEvent) => {
+        const modifier = process.platform === 'darwin' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+        if (modifier && !event.altKey && !event.shiftKey && event.code === 'Comma') {
+          event.preventDefault();
+          if (!event.repeat) open();
+        }
+      };
+      window.addEventListener('keydown', shortcut);
+      return () => {
+        window.removeEventListener('keydown', shortcut);
+        ipcRenderer.removeListener('settings:open', handler);
+      };
+    },
+  },
   browser: {
     open: (url: string) => ipcRenderer.invoke('browser:open', url),
     snapshot: () => ipcRenderer.invoke('browser:snapshot'),
