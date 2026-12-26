@@ -1,14 +1,19 @@
+import { UpdateDialog } from './UpdateDialog';
+import type { UpdateState } from '../updates';
 import { Dropdown } from './Dropdown';
 import { createPortal } from 'react-dom';
 import React, { useEffect, useRef, useState } from 'react';
 
-interface Info { version: string; choices: string[]; selected: string }
+import { defaults, type Preferences } from '../preferenceTypes';
+interface Info { preferences: Preferences; version: string; choices: string[]; selected: string }
 export interface SettingsApi {
   get(): Promise<Info>;
+  save(prefs: Preferences): Promise<Preferences>;
   choose(name: string): Promise<string>;
   clear(scope: 'cookies' | 'cache' | 'both'): Promise<void>;
   update(): Promise<void>;
-  link(target: 'repo' | 'issues'): Promise<void>;
+  onUpdate(fn: (state: UpdateState) => void): () => void;
+  link(target: 'repo' | 'issues' | 'release'): Promise<void>;
   onOpen(fn: () => void): () => void;
 }
 
@@ -54,6 +59,14 @@ export function Settings({blocked, onClear}: {blocked: boolean; onClear: () => v
       setNotice(cookies && cache ? 'Cookie 和缓存已清理' : cookies ? 'Cookie 已清理' : '缓存已清理');
     });
   }
+  const prefs = info?.preferences ?? defaults;
+  function save(changes: Partial<Preferences>) {
+    if (!info || pending) return;
+    void run(async () => {
+      const preferences = await api.save({...prefs, ...changes});
+      setInfo({...info, preferences});
+    });
+  }
   const disabled = blocked || pending;
   return <>
     <button className="gear" type="button" title="设置" aria-label="设置" aria-haspopup="dialog" onClick={open}>
@@ -79,6 +92,22 @@ export function Settings({blocked, onClear}: {blocked: boolean; onClear: () => v
           <button className="authorize" disabled={disabled || (!cache && !cookies)} onClick={clear}>确认清理</button>
         </div>
       </> : info && <>
+        <h3>通用</h3>
+        <div className="set-group">
+          <div className="set-row">外观
+            <Dropdown label="外观" value={prefs.theme} disabled={pending}
+              options={[{id:'system',label:'跟随系统'},{id:'light',label:'浅色'},{id:'dark',label:'深色'}]}
+              onChange={theme=>save({theme:theme as Preferences['theme']})}/>
+          </div>
+          <label className="set-row">计划结束时发送通知
+            <input type="checkbox" role="switch" checked={prefs.notifications} disabled={pending}
+              onChange={e=>save({notifications:e.target.checked})}/>
+          </label>
+          <label className="set-row" title="允许屏幕熄灭，合盖或手动休眠仍会中断计划">计划运行时防止自动休眠
+            <input type="checkbox" role="switch" checked={prefs.keepAwake} disabled={disabled}
+              onChange={e=>save({keepAwake:e.target.checked})}/>
+          </label>
+        </div>
         <h3>浏览器</h3>
         <div className="set-group">
           <div className="set-row">独立浏览器
@@ -114,6 +143,7 @@ export function Settings({blocked, onClear}: {blocked: boolean; onClear: () => v
       </>}
       <div role="status" className="settings-note">{pending ? '处理中…' : notice}</div>
     </dialog>, document.body)}
+    <UpdateDialog/>
     <style>{styles}</style>
   </>;
 }
@@ -121,17 +151,22 @@ const styles = `
 .gear{display:grid;place-items:center}
 dialog.settings{width:min(450px,90vw);max-height:90vh;box-sizing:border-box;background:white;box-shadow:0 20px 70px #12242033;border:0;border-radius:18px;padding:22px 26px;color:inherit;text-align:left}
 .settings::backdrop{background:#142c2852}
+.settings input[role=switch]{appearance:none;cursor:pointer;position:relative;width:38px;height:22px;border-radius:14px;background:var(--switch-off);border:0;margin-left:auto;padding:0}
+.settings input[role=switch]:checked{background:var(--solid)}
+.settings input[role=switch]:disabled{cursor:default;opacity:.55}
+.settings input[role=switch]::after{content:'';position:absolute;top:3px;left:3px;height:16px;width:16px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002}
+.settings input[role=switch]:checked::after{left:19px}
 .settings-title,.set-row{display:flex;align-items:center;gap:12px}
 .settings-title h2{font-size:20px;margin:0}
 .settings-title button{margin-left:auto;font:24px/1 system-ui;border:0;color:var(--muted);min-height:32px;width:32px;padding:0}
 .settings h3{color:var(--muted);font-size:13px;font-weight:500;margin:18px 0 6px}
 .set-group{border-radius:12px;background:#f5f8f7;border:1px solid var(--line);overflow:hidden;margin-top:8px}
-.settings .set-row{background:transparent;width:100%;border:0;min-height:45px;border-radius:0;margin:0;padding:11px 15px;font-weight:450}
+.settings .set-row{background:transparent;width:100%;border:0;min-height:45px;border-radius:0;margin:0;padding:5px 15px;font-weight:450}
 .set-row+.set-row{border-top:1px solid var(--line)}
 .set-row button,.set-row i{margin-left:auto}
 .set-row button{min-height:34px;padding:5px 12px;font-size:13px}
 .set-row button{color:var(--accent)}
-.set-row button.dropdown{width:160px;max-width:58%;color:inherit;font-size:14px}
+.set-row button.dropdown{padding-block:4px;width:160px;max-width:58%;color:inherit;font-size:14px}
 .set-row .dropdown-list{font-size:14px}
 .set-row i{font:18px system-ui;color:var(--muted)}
 .set-row p{margin:2px 0 0;color:var(--muted);font-size:13px}

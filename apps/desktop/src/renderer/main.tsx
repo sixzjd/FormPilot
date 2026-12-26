@@ -1,3 +1,5 @@
+import { Countdown, pastedLinks } from './planDisplay';
+import { appearance } from './appearance';
 import { Dropdown, dropdownCss } from './Dropdown';
 import { Settings, type SettingsApi } from './Settings';
 import { agreementId, localDateTime, suggestedTime } from './choices';
@@ -6,13 +8,15 @@ import { createRoot } from 'react-dom/client';
 
 interface Field { key: string; label: string; kind: string; required: boolean; value?: string; enabled: boolean; visible: boolean; options?: { id: string; label: string; selected: boolean; enabled: boolean }[] }
 interface Snapshot { platform: string; formId: string; title: string; login: string; collection: string; fields: Field[]; canSubmit: boolean; dialogs?: { kind: string; text: string; buttons: string[]; extraChoice?: boolean }[]; unknownDialog?: boolean; error?: string; openTimeHints?: { raw: string; at: number; hasYear: boolean }[] }
-declare global { interface Window { gah: { settings: SettingsApi; browser: { open(url: string): Promise<{ info: unknown; snapshot: Snapshot }>; snapshot(): Promise<Snapshot>; stop(): Promise<boolean> }; plan: { start(p: unknown): Promise<{ started: boolean }>; stop(): Promise<boolean>; onEvent(cb: (e: any) => void): () => void; onDone(cb: (r: any) => void): () => void } } } }
+declare global { interface Window { gah: { platform: string; settings: SettingsApi; browser: { open(url: string): Promise<{ info: unknown; snapshot: Snapshot }>; snapshot(): Promise<Snapshot>; stop(): Promise<boolean> }; plan: { start(p: unknown): Promise<{ started: boolean; keepingAwake?: boolean }>; stop(): Promise<boolean>; onEvent(cb: (e: any) => void): () => void; onDone(cb: (r: any) => void): () => void } } } }
 
 const PLATFORMS: Record<string, string> = { tencent_docs: '腾讯文档', tencent_survey: '腾讯问卷', wjx: '问卷星', jinshuju: '金数据', wps_forms: 'WPS 表单', unknown: '未识别（不自动填写）' };
 const KINDS: Record<string, string> = { text: '单行文本', textarea: '多行文本', phone: '手机号', single: '单选', multiple: '多选', select: '下拉', confirm: '确认题' };
 const STATUS: Record<string, string> = { idle: '未启动', scheduled: '等待开放', waiting: '正在检查问卷', refreshing: '正在刷新页面', filling: '正在填写', awaiting_manual_submit: '已填好，请核对后提交', confirming: '正在核对并提交', submitted: '提交成功', submit_failed: '提交失败', submit_timeout: '提交超时', paused: '已暂停', unknown_result: '结果未知，请到问卷页面核对', cancelled: '已取消' };
 
 function App() {
+  const [keepingAwake,setKeepingAwake] = useState(false);
+  const [target,setTarget] = useState(0);
   const [url, setUrl] = useState('');
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,6 +85,16 @@ function App() {
     return JSON.stringify([s.platform, s.formId, s.title, s.fields.map(f => [
       f.key, f.label, f.kind, f.required, f.options?.map(o => [o.id, o.label]),
     ])]);
+  }
+  function changeUrl(value: string) {
+    setAutoSubmit(false); setAutoAgree(false); setRiskAccepted(false);
+    setUrl(value); setError('');
+  }
+  function pasteLink(text: string) {
+    const links = pastedLinks(text);
+    changeUrl(links.length === 1 ? links[0]! : '');
+    if (links.length > 1) setError('检测到多个问卷链接，请只粘贴一个。');
+    if (!links.length) setError('未找到支持的问卷链接，请检查复制的内容。');
   }
   async function openForm() {
     if (busy || running || !url.trim()) return;
@@ -176,8 +190,11 @@ function App() {
     setPlanError('');
     try {
       const plan = buildPlan();
+      setTarget(plan.openAt);
+      setKeepingAwake(false);
       setRunning(true);
       const r = await window.gah.plan.start(plan);
+      setKeepingAwake(!!r.keepingAwake);
       if (!r.started) throw new Error('计划未启动，请重试。');
       addLog(`计划已启动：${new Date(plan.openAt).toLocaleString('zh-CN', { hour12: false })}，${autoSubmit ? '自动提交' : '人工提交'}`);
     } catch (e) { setRunning(false); setPlanError(errorText(e)); addLog('无法启动：' + errorText(e)); }
@@ -193,6 +210,8 @@ function App() {
   return (
     <div className="app" onPointerDownCapture={e => { press.current = e.button === 0 ? { x: e.clientX, y: e.clientY } : null; suppressClick.current = false; }} onPointerMoveCapture={e => { if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 4) suppressClick.current = true; }} onClickCapture={e => { if (suppressClick.current && (e.target as Element).closest('button')) { e.preventDefault(); e.stopPropagation(); } suppressClick.current = false; }}>
 
+      <div className="titlebar" data-platform={window.gah.platform} aria-hidden="true" />
+      <div className="content">
       <header>
         <h1><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="currentColor"/><path d="M11 9h14v18H11z" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round"/><path d="m14 18 3 3 5-6" fill="none" stroke="#acffdb" strokeWidth="2.4"/></svg>FormPilot</h1>
         <span className="muted">仅用于辅助信息确认</span>
@@ -204,7 +223,19 @@ function App() {
         <section className="link card">
           <h2><b>1</b>问卷链接</h2>
           <form onSubmit={e => { e.preventDefault(); void openForm(); }}>
-            <input autoFocus aria-label="问卷链接" value={url} disabled={busy || running} onChange={e => {setAutoSubmit(false); setAutoAgree(false); setRiskAccepted(false); setUrl(e.target.value); setError('');}} placeholder="粘贴问卷填写链接（https://…）" />
+            <input autoFocus aria-label="问卷链接" value={url} disabled={busy || running} onChange={e => changeUrl(e.target.value)}
+              onPaste={e => {
+                const text = e.clipboardData.getData('text');
+                if (pastedLinks(text).length || /\s/.test(text.trim())) {
+                  e.preventDefault();
+                  pasteLink(text);
+                }
+              }} placeholder="粘贴问卷填写链接（https://…）" />
+            <button type="button" className="paste" disabled={running || busy}
+              onClick={async () => {
+                try { pasteLink(await navigator.clipboard.readText()); }
+                catch { setError('无法读取剪贴板，请在输入框中直接粘贴。'); }
+              }}>粘贴</button>
             <button className="primary" disabled={running || busy || !url.trim()}>{busy && !snap ? '正在打开…' : '打开问卷'}</button>
             {snap && <button type="button" onClick={refreshSnapshot} disabled={busy || running || changedUrl}>{busy ? '正在刷新…' : '刷新'}</button>}
           </form>
@@ -217,6 +248,7 @@ function App() {
         </section>
         <section className="card answers">
           <h2><b>2</b>填写答案{snap?.fields.length ? <small>已填 {progress} / {snap.fields.length}</small> : null}</h2>
+          {!!snap?.fields.length && <progress className="answer-progress" aria-label="填写进度" value={progress} max={snap.fields.length}/>}
           {!snap?.fields.length && <div className="empty">
             <svg width="150" height="102" viewBox="0 0 150 102" aria-hidden="true">
               <ellipse cx="74" cy="91" rx="56" ry="5" fill="#e5efeb"/>
@@ -252,7 +284,8 @@ function App() {
         <aside>
           <section className="card schedule">
             <h2><b>3</b>定时填写</h2>
-            <fieldset disabled={locked} onChange={() => setPlanError('')}>
+            {running && status === 'scheduled' && <Countdown target={target} awake={keepingAwake}/>}
+            <fieldset hidden={running} disabled={locked} onChange={() => setPlanError('')}>
               <label>开放时间（本机时间）<input type="datetime-local" step="1" value={openTime} onChange={e => {setOpenTime(e.target.value); setTimeEdited(true); setTimeSource('');}} /></label>
               {timeSource ? <p className="muted">已识别：{timeSource}</p>
                 : snap?.collection === 'open' && !timeEdited ? <p className="muted">问卷已开放，启动后立即填写。</p>
@@ -292,6 +325,7 @@ function App() {
         </div>
       </section>
       <footer>仅填写本人的问卷。请勿批量提交或绕过登录、验证和名额限制。</footer>
+      </div>
       <dialog ref={permission} aria-labelledby="permission-title" aria-describedby="permission-note" className="permission">
         <h2 id="permission-title"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z"/><path d="M12 9v4m0 3v.3"/></svg>要开启自动提交吗？</h2>
         <p id="permission-note">本次授权仅用于这份问卷，启动计划后生效。</p>
@@ -310,18 +344,23 @@ function App() {
           }}>确认开启</button>
         </div>
       </dialog>
-      <style>{css + dropdownCss}</style>
+      <style>{css + dropdownCss + appearance}</style>
     </div>
   );
 }
 const css = `
 :root{font:14px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f3f6f5;color:#1d3330;--accent:#096d5a;--muted:#586c68;--line:#dce5e2}
 *{box-sizing:border-box}body{margin:0}body,button,input,select,label{user-select:text}
-.app{max-width:1160px;margin:auto;padding:0 32px 24px;overflow-wrap:anywhere}
+.content{max-width:1160px;margin:auto;padding:0 32px 24px;overflow-wrap:anywhere}
 header,h1,h2,form,.check,.log-head,.log-head button{display:flex;align-items:center;gap:10px}
 header .gear{margin-left:auto;font-size:24px;padding:0;width:40px;min-height:36px;background:transparent;border-color:transparent;color:var(--muted)}header .gear:hover{background:#dbede6;color:var(--accent)}
-header{min-height:84px}h1,h2,p{margin:0}h1{font-size:23px}h1 svg{width:36px;color:var(--accent)}
-header span:first-of-type{border-left:1px solid #bbc9c6;padding-left:14px;margin-left:4px}
+html{scroll-padding-top:44px}
+.titlebar{position:sticky;top:0;z-index:5;background:#f3f6f5;-webkit-app-region:drag}
+.titlebar:is([data-platform=darwin],[data-platform=win32]){height:32px;border-bottom:1px solid var(--title-line,#096d5a24)}
+body:has(dialog[open]) .titlebar{-webkit-app-region:no-drag}
+@media(prefers-color-scheme:dark){.titlebar{background:#101b18;--title-line:#78ddbf24}}
+header{min-height:84px}h1,h2,p{margin:0}h1{font-size:23px}h1 svg{width:36px;color:var(--solid)}
+header .muted{border-left:1px solid var(--line);padding-left:14px;margin-left:4px}
 .muted,small,footer,.log{color:var(--muted);font-size:13px;font-weight:400}
 main{display:grid;grid-template-columns:minmax(0,1fr) 338px;gap:18px}
 .card{border:1px solid var(--line);background:white;border-radius:16px;padding:22px 24px;box-shadow:0 3px 8px #103d3005}
@@ -337,7 +376,7 @@ button:disabled{cursor:default;background:#e6edeb;color:#586c68}form .primary:di
 .empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;min-height:268px}
 .empty svg{margin-bottom:12px}.empty strong{font-size:16px;font-weight:550}
 fieldset{padding:0;border:0;margin:0;min-width:0}
-.schedule{position:sticky;top:12px}.schedule>button{width:100%;margin-top:18px}.stop,.err{color:#ab3824}
+.schedule{position:sticky;top:44px}.schedule>button{width:100%;margin-top:18px}.stop,.err{color:#ab3824}
 label{display:block}input[type=datetime-local],label>input:not([type]){display:block;margin:6px 0}
 .check,.opt{cursor:pointer;min-height:40px}.opt{display:inline-flex;align-items:center;margin-right:14px;gap:6px}
 input[type=checkbox]{accent-color:var(--accent);width:17px;height:17px;min-height:0;flex:none;margin:0}
@@ -358,7 +397,7 @@ footer{padding:16px 0;text-align:center}
 .scope>div{padding:12px 0 12px 36px;position:relative}.scope svg{width:24px;position:absolute;left:0;top:calc(50% - 12px);fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}.scope>div+div{border-top:1px solid #dfe3e6}.scope p{margin:2px 0 0;font-size:13px}
 .actions{display:flex;justify-content:flex-end;gap:12px;margin-top:22px}.actions button{border:0;border-radius:24px;background:#f1f2f3;min-width:92px}
 .actions .authorize{color:#ac261b;background:#ffe4df}.actions .authorize:hover:enabled{background:#ffd4cb}
-@media(max-width:960px){.app{padding:0 16px 20px}.card{padding:18px}main{grid-template-columns:minmax(0,1fr) 300px}}
-@media(max-width:800px){main{display:flex;flex-direction:column}.empty{min-height:160px}.empty svg{height:65px}header{min-height:68px}.schedule{position:static}}
+@media(max-width:960px){.content{padding:0 16px 20px}.card{padding:18px}main{grid-template-columns:minmax(0,1fr) 300px}}
+@media(max-width:800px){header{min-height:68px}main{display:flex;flex-direction:column}.empty{min-height:160px}.empty svg{height:65px}.schedule{position:static}}
 `;
 createRoot(document.getElementById('root')!).render(<App />);

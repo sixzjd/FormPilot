@@ -23,12 +23,21 @@ Download the app from the [Releases page](https://github.com/sixzjd/FormPilot/re
 | Windows x64 | Download the file ending in `-x64.exe` and double-click it. |
 | macOS (Apple M-series) | Open the `.dmg` and drag `FormPilot.app` into Applications. |
 
-The current version is `0.1.1`. The macOS app is ad hoc signed and has not been notarized by Apple. The Windows app is unsigned. We recommend submitting manually on your first run.
+This version is `0.1.2`. The macOS app is ad hoc signed and has not been notarized by Apple. The Windows app is unsigned. We recommend submitting manually on your first run.
 
-1. **Open the form.** Paste the link for respondents and click **打开问卷**. If prompted, sign in or complete verification in the new window. Return to the app and click **刷新** to refresh.
-2. **Enter your answers.** Check that the choices match the form. If the page already contains different answers, the app pauses so you can review them.
+1. **Open the form.** Paste the respondent link or a message containing it. Check the extracted link and click **打开问卷**. If prompted, sign in or complete verification in the new window. Return to the app and click **刷新** to refresh.
+2. **Enter your answers.** Use the progress bar to track your answers and check that the choices match the form. If the page already contains different answers, the app pauses so you can review them.
 3. **Check the opening time.** If the form is open, filling starts as soon as you start the plan. Otherwise, the app looks for a start time on the page. If the time is missing, ambiguous or incorrect, enter it in your computer’s local time.
-4. **Start the plan.** Choose how to submit, read and acknowledge the risk notice, then click **启动计划**. Keep your computer awake and online, and leave both the app and the form window open.
+4. **Start the plan.** Choose how to submit, read and acknowledge the risk notice, then click **启动计划**. Watch the countdown while you wait. Stay online and leave both the app and the form window open.
+
+## Settings
+
+Click the gear in the top-right corner or press `⌘ + ,` on macOS or `Ctrl + ,` on Windows.
+
+- **Appearance** — Follow the system theme or choose light or dark mode.
+- **Notifications** — By default, FormPilot sends a system notification when a plan ends. If you miss it, check the status and log in the app.
+- **Prevent idle sleep** — Enabled by default while a plan is running. The display can turn off. Closing the lid or putting the computer to sleep manually can still interrupt a plan.
+- **Updates** — FormPilot checks for updates once at launch. You can also click **检查更新** to check manually. Read the release notes in the app before deciding whether to download the update from GitHub.
 
 ## Submission options
 

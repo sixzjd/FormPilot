@@ -1,12 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('gah', {
+  platform: process.platform,
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
+    save: (prefs: unknown) => ipcRenderer.invoke('settings:save', prefs),
     choose: (name: string) => ipcRenderer.invoke('settings:choose', name),
     clear: (scope: string) => ipcRenderer.invoke('settings:clear', scope),
     update: () => ipcRenderer.invoke('settings:update'),
     link: (target: string) => ipcRenderer.invoke('settings:link', target),
+    onUpdate: (cb: (state: unknown) => void) => {
+      const handler = (_event: unknown, state: unknown) => cb(state);
+      ipcRenderer.on('updates:state', handler);
+      ipcRenderer.send('updates:ready');
+      return () => ipcRenderer.removeListener('updates:state', handler);
+    },
     onOpen: (open: () => void) => {
       const handler = () => open();
       ipcRenderer.on('settings:open', handler);

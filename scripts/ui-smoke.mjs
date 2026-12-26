@@ -118,7 +118,7 @@ const setInput = async (handleExpr, value) => {
 let ok = false;
 try {
   let pageInfo;
-  for (let i = 0; i < 60 && !pageInfo; i += 1) {
+  for (let i = 0; i < 150 && !pageInfo; i += 1) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
       pageInfo = list.find(t => t.type === 'page' && /renderer\/index\.html/.test(t.url));
@@ -134,6 +134,19 @@ try {
   };
   await send('Runtime.enable');
   await waitFor(`!!document.querySelector('input[placeholder*="https://"]')`, 'renderer loaded');
+  await ev(`document.querySelector('.gear').click()`);
+  await waitFor(`document.querySelectorAll('.settings [role=combobox]:enabled').length===2`, 'settings loaded');
+  for (const [index, theme] of [[2, 'dark'], [1, 'light']]) {
+    await ev(`document.querySelector('.settings [role=combobox]').click()`);
+    await waitFor(`!!document.querySelector('.settings [role=listbox]:popover-open')`, 'theme options');
+    await ev(`document.querySelectorAll('.settings [role=listbox]:popover-open [role=option]')[${index}].click()`);
+    await waitFor(`matchMedia('(prefers-color-scheme: ${theme})').matches && !!document.querySelector('.settings [role=combobox]:enabled')`, theme);
+    const rows = await ev(`Array.from(document.querySelectorAll('.settings .set-row'), el => el.offsetHeight)`);
+    console.log('SETTINGS_ROWS', theme, rows);
+    if (rows.length !== 8 || !rows.every(height => height === 45)) throw new Error('inconsistent settings rows');
+  }
+  await ev(`document.querySelector('.settings-title button').click()`);
+  await waitFor(`!document.querySelector('.settings[open]')`, 'settings closed');
   if (process.env.GAH_PREVIEW) {
     const shot = await send('Page.captureScreenshot', {format:'png', captureBeyondViewport:true});
     await (await import('node:fs/promises')).writeFile(process.env.GAH_PREVIEW, Buffer.from(shot.result.data,'base64'));
@@ -197,12 +210,17 @@ try {
   console.log('SMOKE_ERROR', String(e.message).slice(0, 800));
   console.log('STDERR_TAIL', errs.slice(-300).replace(/\n/g, ' | '));
 } finally {
+  if (ws?.readyState === WebSocket.OPEN && process.platform === 'win32') {
+    await ev('setTimeout(() => window.close(), 50)').catch(() => {});
+    for (let i = 0; i < 50 && proc.exitCode === null; i++) await sleep(100);
+  }
   try { ws?.close(); } catch { /* ignore */ }
   // Wait for Electron to really exit and also stop helper processes, otherwise
   // the next run could connect to a stale instance holding the debug port.
   await new Promise(resolve => {
     let done = false;
     const finish = () => { if (!done) { done = true; resolve(); } };
+    if (proc.exitCode !== null || proc.signalCode) return finish();
     proc.once('exit', finish);
     try { process.platform === 'win32' ? proc.kill('SIGTERM') : process.kill(-proc.pid, 'SIGTERM'); } catch { try { proc.kill('SIGTERM'); } catch { /* ignore */ } }
     setTimeout(() => {

@@ -1,34 +1,30 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, shell, type MenuItemConstructorOptions } from 'electron';
 import { releases, updateChecker } from './updates.js';
 
 export function installAppMenu(win: BrowserWindow, localTest: boolean) {
   const current = app.getVersion();
-  const check = updateChecker(current, (url, init) => net.fetch(String(url), init), async ({ version, failed }) => {
+  let releaseUrl = releases;
+  const check = updateChecker(current, (url, init) => net.fetch(String(url), init), async result => {
     if (win.isDestroyed()) return;
-    const { response } = await dialog.showMessageBox(win, {
-      type: failed ? 'warning' : 'info', title: '检查更新',
-      message: version ? `发现新版本 FormPilot ${version}` : failed ? '暂时无法检查更新' : '已是最新版本',
-      detail: failed ? '无法获取 GitHub 上的版本信息，请稍后再试。' : `当前版本 ${current}`,
-      buttons: version ? ['前往下载', '稍后再说'] : failed ? ['查看发布页', '关闭'] : ['好'],
-      cancelId: version || failed ? 1 : 0,
-    });
-    if (response === 0 && (version || failed)) {
-      await shell.openExternal(version ? `${releases}/tag/v${version}` : releases);
-    }
+    releaseUrl = result.version ? `${releases}/tag/v${result.version}` : releases;
+    win.webContents.send('updates:state', { current, ...result });
   });
-  const run = (manual: boolean) => { void check(manual).catch(() => {
-    if (manual && !win.isDestroyed()) dialog.showErrorBox('检查更新', '无法打开发布页，请稍后再试。');
-  }); };
+  function manualCheck() {
+    if (win.isDestroyed()) return;
+    win.webContents.send('updates:state', { current, checking: true });
+    void check(true);
+  }
   const openSettings = () => win.webContents.send('settings:open');
-  ipcMain.handle('settings:update', () => check(true));
+  ipcMain.handle('settings:update', manualCheck);
   ipcMain.handle('settings:link', (_event, target: unknown) => {
+    if (target === 'release') return shell.openExternal(releaseUrl);
     if (target !== 'repo' && target !== 'issues') throw new Error('无效链接');
     return shell.openExternal('https://github.com/sixzjd/FormPilot' + (target === 'issues' ? '/issues' : ''));
   });
   const common: MenuItemConstructorOptions[] = [
     { label: '关于 FormPilot', click: () => app.showAboutPanel() },
     { label: '设置…', accelerator: 'CommandOrControl+,', click: openSettings },
-    { label: '检查更新…', click: () => run(true) },
+    { label: '检查更新…', click: manualCheck },
   ];
   app.setAboutPanelOptions({ applicationName: 'FormPilot', applicationVersion: current });
   if (process.platform === 'darwin') {
@@ -43,5 +39,5 @@ export function installAppMenu(win: BrowserWindow, localTest: boolean) {
   } else {
     win.removeMenu();
   }
-  if (!localTest) win.webContents.once('did-finish-load', () => run(false));
+  if (!localTest) ipcMain.once('updates:ready', () => { void check(false); });
 }

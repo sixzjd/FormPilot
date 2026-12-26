@@ -14,7 +14,15 @@ export function newerVersion(current: string, release: unknown): string | null {
   return null;
 }
 
-export type UpdateResult = { version?: string; failed?: boolean };
+// Treat GitHub release notes as untrusted text. Never load embedded media or HTML.
+export function releaseNotes(raw: unknown) {
+  if (typeof raw !== 'string') return '';
+  return raw.slice(0, 8000).replace(/\r/g, '').replace(/^#{1,6}\s+/gm, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*|`/g, '').replace(/^[-*] /gm, '• ').trim();
+}
+export type UpdateResult = { version?: string; failed?: boolean; notes?: string };
+export type UpdateState = UpdateResult & { current: string; checking?: boolean };
 export function updateChecker(current: string, request: typeof fetch, notify: (result: UpdateResult) => Promise<void>) {
   let pending: Promise<void> | undefined;
   let interactive = false;
@@ -26,8 +34,10 @@ export function updateChecker(current: string, request: typeof fetch, notify: (r
       try {
         const res = await request(api, { signal: AbortSignal.timeout(10000), cache: 'no-store', credentials: 'omit', redirect: 'error' });
         if (!res.ok) throw new Error(String(res.status));
-        const version = newerVersion(current, await res.json());
-        result = version ? { version } : {};
+        const data = await res.json();
+        const version = newerVersion(current, data);
+        const notes = version ? releaseNotes(data.body) : '';
+        result = version ? { version, ...(notes ? {notes} : {}) } : {};
       } catch { result = { failed: true }; }
       if (interactive || result.version) await notify(result);
     })().finally(() => { pending = undefined; interactive = false; });

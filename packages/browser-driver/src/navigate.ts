@@ -1,4 +1,4 @@
-export const BROWSER_DRIVER_VERSION = '0.1.1';
+export const BROWSER_DRIVER_VERSION = '0.1.2';
 
 /** The owner may land on the statistics dashboard when the share link has no route. */
 export function formEntryUrl(raw: string): string {

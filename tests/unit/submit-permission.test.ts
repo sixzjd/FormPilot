@@ -18,6 +18,7 @@ it.skipIf(!executablePath)('gates submission on agreement and per-plan permissio
       const snapshot = { title: '活动报名测试', formId: 'test', platform: 'wps_forms', collection: 'open', login: 'logged_in',
         fields: [{key:'q1', label:'昵称', kind:'text', visible:true, required:true, enabled:true}], canSubmit: true };
       Object.defineProperty(navigator, 'clipboard', {value: {
+        readText: async () => '请填写：https://www.wjx.cn/vm/Test.aspx?track=1。',
         writeText: async (text: string) => { Object.assign(window, { copied: text }); },
       }});
       Object.assign(window, { gah: {
@@ -68,6 +69,8 @@ it.skipIf(!executablePath)('gates submission on agreement and per-plan permissio
     await page.getByRole('button',{name:'关闭设置'}).click();
     const copy = page.getByRole('button', { name: '一键复制' });
     expect(await copy.isDisabled()).toBe(true);
+    await page.getByRole('button',{name:'粘贴',exact:true}).click();
+    expect(await page.getByLabel('问卷链接').inputValue()).toBe('https://www.wjx.cn/vm/Test.aspx?track=1');
     await page.getByLabel('问卷链接').fill('https://example.invalid/test');
     await page.getByText('打开问卷', {exact:true}).click();
     await page.getByLabel('昵称').fill('测试');

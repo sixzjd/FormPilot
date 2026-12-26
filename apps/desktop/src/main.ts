@@ -1,7 +1,8 @@
 import { browserChoices, preference, clearBrowserData } from './browserSettings.js';
 import { installAppMenu } from './appMenu.js';
 import { formEntryUrl } from '@gah/browser-driver';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { defaults, keepAwake, loadPreferences, notificationText, savePreferences } from './preferences.js';
+import { app, BrowserWindow, ipcMain, nativeTheme, Notification, powerSaveBlocker } from 'electron';
 import { join, basename } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { DedicatedBrowser, DedicatedFormPage } from '@gah/browser-driver';
@@ -18,10 +19,28 @@ function isLoopbackTestUrl(raw: string): boolean {
 }
 let mainWindow: BrowserWindow | undefined;
 let browser: DedicatedBrowser | undefined;
-let activeRun: { controller: AbortController; planId: string } | undefined;
+let activeRun: { controller: AbortController; planId: string; release: () => void } | undefined;
+let preferences = defaults;
+const settingsFile = join(app.getPath('userData'), 'preferences.json');
+if (process.platform === 'win32') app.setAppUserModelId('io.github.sixzjd.formpilot');
+
+function notifyPlan(status: RunRecord['status']) {
+  const body = notificationText(status);
+  if (!body || LOCAL_TEST || !preferences.notifications || !Notification.isSupported()) return;
+  try {
+    const note = new Notification({ title: 'FormPilot', body });
+    note.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    });
+    note.show();
+  } catch { /* The in-app status remains available if the OS denies notifications. */ }
+}
 
 function broadcast(channel: string, payload: unknown): void {
-  mainWindow?.webContents.send(channel, payload);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
 /**
@@ -89,8 +108,13 @@ async function exclusive<T>(action: () => Promise<T>) {
 function registerIpc(): void {
   const root = app.getPath('userData');
   ipcMain.handle('settings:get', async () => ({
-    version: app.getVersion(), choices: [...browserChoices().keys()], selected: await preference(root),
+    preferences, version: app.getVersion(), choices: [...browserChoices().keys()], selected: await preference(root),
   }));
+  ipcMain.handle('settings:save', async (_event, raw: unknown) => {
+    preferences = await savePreferences(settingsFile, raw);
+    nativeTheme.themeSource = preferences.theme;
+    return preferences;
+  });
   ipcMain.handle('settings:choose', (_e, value: string) => exclusive(() => preference(root, value)));
   ipcMain.handle('settings:clear', (_e, scope: unknown) => exclusive(async () => {
     if (scope !== 'cache' && scope !== 'cookies' && scope !== 'both') throw new Error('请选择要清理的数据。');
@@ -149,7 +173,6 @@ function registerIpc(): void {
     }
     if (activeRun) throw new Error('已有计划在运行，请先停止');
     if (changingBrowser || browser !== b) throw new Error('请重新打开问卷。');
-    activeRun = { controller, planId: plan.id };
     const runner = new PlanRunner(plan, new DedicatedFormPage(b), {
       signal: controller.signal,
       ...(priorAttempt ? { initialAttempt: priorAttempt } : {}),
@@ -158,29 +181,55 @@ function registerIpc(): void {
       checkpoint: { saveAttempt: async (attempt: SubmitAttempt | undefined) => { if (attempt) await journal.writeAttempt({ planId: formKey, attempt: { ...attempt, planId: formKey } }); } },
       emit: event => broadcast('plan:event', redactForLog(event)),
     });
+    const power = keepAwake(powerSaveBlocker, preferences.keepAwake);
+    activeRun = { controller, planId: plan.id, release: power.release };
+    if (preferences.keepAwake && !power.active) {
+      broadcast('plan:event', {status:'scheduled', message:'无法开启防休眠，请保持电脑唤醒。'});
+    }
     void runner.run({ waitUntilOpen: true }).then(record => {
+      if (!controller.signal.aborted) notifyPlan(record.status);
       broadcast('plan:done', redactForLog(record));
     }).catch(() => {
+      if (!controller.signal.aborted) notifyPlan('paused');
       broadcast('plan:done', { planId: plan.id, status: 'paused', refreshes: 0, updatedAt: Date.now(), events: [{ at: Date.now(), status: 'paused', message: '运行异常，已暂停' }] } satisfies RunRecord);
-    }).finally(() => { activeRun = undefined; });
-    return { started: true };
+    }).finally(() => { activeRun = undefined; power.release(); });
+    return { started: true, keepingAwake: power.active };
   });
 
   ipcMain.handle('plan:stop', async () => {
     activeRun?.controller.abort();
+    activeRun?.release();
     return true;
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  preferences = await loadPreferences(settingsFile);
+  nativeTheme.themeSource = preferences.theme;
   registerIpc();
   if (process.platform === 'darwin' && app.dock) {
     try { app.dock.setIcon(join(process.resourcesPath, 'icon.png')); } catch { /* keep default icon if unavailable */ }
   }
+  const mac = process.platform === 'darwin';
+  const windows = process.platform === 'win32';
+  const windowColors = () => nativeTheme.shouldUseDarkColors
+    ? { color: '#101b18', symbolColor: '#e7f2ee' }
+    : { color: '#f3f6f5', symbolColor: '#1d3330' };
   mainWindow = new BrowserWindow({
+    backgroundColor: windowColors().color,
+    titleBarStyle: mac || windows ? 'hidden' : 'default',
+    ...(mac && { trafficLightPosition: { x: 10, y: 9 } }),
+    ...(windows && { titleBarOverlay: { ...windowColors(), height: 32 } }),
     width: 1120, height: 800, minWidth: 570, minHeight: 540, title: 'FormPilot',
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  const syncColors = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.setBackgroundColor(windowColors().color);
+    if (windows) mainWindow.setTitleBarOverlay(windowColors());
+  };
+  nativeTheme.on('updated', syncColors);
+  mainWindow.once('closed', () => nativeTheme.off('updated', syncColors));
   installAppMenu(mainWindow, LOCAL_TEST);
   void mainWindow.loadFile(join(__dirname, 'renderer', 'index.html'));
   app.on('window-all-closed', () => app.quit());
@@ -189,6 +238,7 @@ app.whenReady().then(() => {
 let quitting = false;
 app.on('before-quit', event => {
   activeRun?.controller.abort();
+  activeRun?.release();
   if (quitting || !browser) return;
   event.preventDefault();
   quitting = true;
