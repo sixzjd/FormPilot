@@ -89,7 +89,7 @@ it.skipIf(!executablePath)('gates submission on agreement and per-plan permissio
     await page.keyboard.press('Escape');
     expect(await submit.isChecked()).toBe(false);
     await submit.click();
-    await page.getByText('取消', {exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
     expect(await submit.isChecked()).toBe(false);
     await submit.click();
     await page.getByText('确认开启').click();

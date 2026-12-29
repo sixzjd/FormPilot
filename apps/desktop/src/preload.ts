@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('gah', {
   platform: process.platform,
+  draft: {
+    open: () => ipcRenderer.invoke("draft:open"),
+    save: (data:unknown,id?:string) => ipcRenderer.invoke("draft:save",data,id),
+  },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     save: (prefs: unknown) => ipcRenderer.invoke('settings:save', prefs),

@@ -1,3 +1,5 @@
+import { makeDraft, restoreDraft, type DraftApi, type Draft, type DraftFile } from '../draft';
+import { DraftTools, draftCss } from './DraftTools';
 import { Countdown, pastedLinks } from './planDisplay';
 import { appearance } from './appearance';
 import { Dropdown, dropdownCss } from './Dropdown';
@@ -8,7 +10,7 @@ import { createRoot } from 'react-dom/client';
 
 interface Field { key: string; label: string; kind: string; required: boolean; value?: string; enabled: boolean; visible: boolean; options?: { id: string; label: string; selected: boolean; enabled: boolean }[] }
 interface Snapshot { platform: string; formId: string; title: string; login: string; collection: string; fields: Field[]; canSubmit: boolean; dialogs?: { kind: string; text: string; buttons: string[]; extraChoice?: boolean }[]; unknownDialog?: boolean; error?: string; openTimeHints?: { raw: string; at: number; hasYear: boolean }[] }
-declare global { interface Window { gah: { platform: string; settings: SettingsApi; browser: { open(url: string): Promise<{ info: unknown; snapshot: Snapshot }>; snapshot(): Promise<Snapshot>; stop(): Promise<boolean> }; plan: { start(p: unknown): Promise<{ started: boolean; keepingAwake?: boolean }>; stop(): Promise<boolean>; onEvent(cb: (e: any) => void): () => void; onDone(cb: (r: any) => void): () => void } } } }
+declare global { interface Window { gah: { draft: DraftApi; platform: string; settings: SettingsApi; browser: { open(url: string): Promise<{ info: unknown; snapshot: Snapshot }>; snapshot(): Promise<Snapshot>; stop(): Promise<boolean> }; plan: { start(p: unknown): Promise<{ started: boolean; keepingAwake?: boolean }>; stop(): Promise<boolean>; onEvent(cb: (e: any) => void): () => void; onDone(cb: (r: any) => void): () => void } } } }
 
 const PLATFORMS: Record<string, string> = { tencent_docs: '腾讯文档', tencent_survey: '腾讯问卷', wjx: '问卷星', jinshuju: '金数据', wps_forms: 'WPS 表单', unknown: '未识别（不自动填写）' };
 const KINDS: Record<string, string> = { text: '单行文本', textarea: '多行文本', phone: '手机号', single: '单选', multiple: '多选', select: '下拉', confirm: '确认题' };
@@ -33,6 +35,11 @@ function App() {
   const permission = useRef<HTMLDialogElement>(null);
   const [autoSubmit, setAutoSubmit] = useState(false);
 
+  const [file,setFile] = useState<DraftFile>();
+  const [pendingDraft,setPendingDraft] = useState<Draft>();
+  const [savedAnswers,setSavedAnswers] = useState('');
+  const [draftNote,setDraftNote] = useState('');
+  const [filing,setFiling] = useState(false);
   const [openedUrl, setOpenedUrl] = useState('');
   const [error, setError] = useState('');
   const [planError, setPlanError] = useState('');
@@ -68,6 +75,59 @@ function App() {
     if (/timeout|net::/i.test(message)) return '网页没能加载，请检查网络和问卷链接后重试。';
     return /^[一-龥]/.test(message) ? message : '请检查问卷窗口是否正常，再试一次。';
   }
+  const answerState = JSON.stringify([bindings,confirmOptions]);
+  const dirty = savedAnswers ? answerState!==savedAnswers : [...Object.values(bindings),...Object.values(confirmOptions)].some(Boolean);
+
+  function forgetDraft() {
+    setFile(undefined); setPendingDraft(undefined); setDraftNote(''); setSavedAnswers('');
+  }
+
+  async function saveDraft(as:boolean) {
+    if (!snap || !snap.fields.length || changedUrl || filing || busy || running) return;
+    setFiling(true);
+    try {
+      const draft=makeDraft(openedUrl,snap,bindings,confirmOptions);
+      const saved=await window.gah.draft.save(draft,as?undefined:file?.id);
+      if (saved) {
+        setFile(saved); setSavedAnswers(answerState);
+        setDraftNote('');
+      }
+    } catch (e) { setDraftNote(errorText(e)); }
+    finally { setFiling(false); }
+  }
+
+  async function loadDraft() {
+    if (filing || busy || running) return;
+    setFiling(true);
+    try {
+      const result=await window.gah.draft.open();
+      if (!result) return;
+      resetForm(); setSnap(null); setOpenedUrl(''); setError('');
+      setUrl(result.draft.url); setPendingDraft(result.draft); setFile(result.file);
+      setSavedAnswers('');
+      setDraftNote(`已打开 ${result.file.name}，请核对链接，再点「打开问卷」恢复答案。`);
+    } catch (e) { setDraftNote(errorText(e)); }
+    finally { setFiling(false); }
+  }
+
+  function applyDraft(s:Snapshot) {
+    if (!pendingDraft || pendingDraft.url!==url.trim()) return;
+    if (s.login!=='logged_in' || !s.fields.length || s.error) {
+      setDraftNote('请在问卷窗口确认题目可见，再点「刷新」恢复草稿。');
+      return;
+    }
+    const restored=restoreDraft(pendingDraft,s);
+    setPendingDraft(undefined);
+    if (!restored) {
+      forgetDraft();
+      setDraftNote('问卷、题目或选项已变化，未带入草稿答案。');
+      return;
+    }
+    setBindings(restored.text); setConfirmOptions(restored.selected);
+    setSavedAnswers(JSON.stringify([restored.text,restored.selected]));
+    setDraftNote('');
+    addLog('已恢复草稿，请核对答案。');
+  }
   function resetForm() {
     setRiskAccepted(false);
     setBindings({});
@@ -88,6 +148,7 @@ function App() {
   }
   function changeUrl(value: string) {
     setAutoSubmit(false); setAutoAgree(false); setRiskAccepted(false);
+    if (pendingDraft && value.trim()!==pendingDraft.url) forgetDraft();
     setUrl(value); setError('');
   }
   function pasteLink(text: string) {
@@ -99,11 +160,13 @@ function App() {
   async function openForm() {
     if (busy || running || !url.trim()) return;
     setError('');
+    if (!pendingDraft) forgetDraft();
     setBusy(true); setSnap(null); resetForm();
     try {
       const res = await window.gah.browser.open(url.trim());
       setOpenedUrl(url.trim());
       setSnap(res.snapshot);
+      applyDraft(res.snapshot);
       applyDetectedTime(res.snapshot, true);
       addLog(`已打开：${res.snapshot.title || '未读到标题'}（${PLATFORMS[res.snapshot.platform] || res.snapshot.platform}）`);
       addLog(res.snapshot.openTimeHints?.length ? `页面识别到开放时间：${res.snapshot.openTimeHints.map(h => h.raw).join('；')}` : '问卷未注明开放时间');
@@ -117,10 +180,12 @@ function App() {
       const s = await window.gah.browser.snapshot();
       const changed = structure(snap) !== structure(s);
       if (changed) {
+        if (!pendingDraft) forgetDraft();
         resetForm();
         addLog('问卷内容有变化，请重新核对答案、时间和提交设置');
       }
       setSnap(s);
+      applyDraft(s);
       applyDetectedTime(s, changed);
       addLog('已刷新');
     }
@@ -204,7 +269,7 @@ function App() {
   const changedUrl = !!snap && url.trim() !== openedUrl;
   const needsLogin = snap?.login === 'login_required';
   const unavailable = snap?.collection === 'closed' || snap?.collection === 'submitted';
-  const locked = busy || running || changedUrl || unavailable || !!error || !!snap?.error;
+  const locked = filing || !!pendingDraft || busy || running || changedUrl || unavailable || !!error || !!snap?.error;
   const progress = snap?.fields.filter(f => (bindings[f.key] || answerFor(f)).trim()).length ?? 0;
   const collection = ({ locked: '尚未开放', open: '可以填写', closed: '已结束、已满或暂停收集', submitted: '已提交' } as Record<string,string>)[snap?.collection || ''] || '尚未确认';
   return (
@@ -216,12 +281,16 @@ function App() {
         <h1><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="currentColor"/><path d="M11 9h14v18H11z" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round"/><path d="m14 18 3 3 5-6" fill="none" stroke="#acffdb" strokeWidth="2.4"/></svg>FormPilot</h1>
         <span className="muted">仅用于辅助信息确认</span>
         <Settings blocked={running || busy} onClear={() => {
+          forgetDraft();
           if (snap) { setSnap(null); resetForm(); setOpenedUrl(''); setError(''); }
         }} />
       </header>
       <main>
         <section className="link card">
-          <h2><b>1</b>问卷链接</h2>
+          <div className="link-heading">
+            <h2><b>1</b>问卷链接</h2>
+            <DraftTools blocked={filing || busy || running} dirty={dirty} canSave={!!snap?.fields.length && !changedUrl && !pendingDraft} open={loadDraft} save={saveDraft}/>
+          </div>
           <form onSubmit={e => { e.preventDefault(); void openForm(); }}>
             <input autoFocus aria-label="问卷链接" value={url} disabled={busy || running} onChange={e => changeUrl(e.target.value)}
               onPaste={e => {
@@ -240,10 +309,11 @@ function App() {
             {snap && <button type="button" onClick={refreshSnapshot} disabled={busy || running || changedUrl}>{busy ? '正在刷新…' : '刷新'}</button>}
           </form>
           <div aria-live="polite">
+            {draftNote ? <p className="draft-note">{draftNote}</p> : file && <p className="draft-note">{dirty ? '未保存的更改' : '已保存'} · {file.name}</p>}
             {error || snap?.error ? <p className="err">{error || snap?.error}</p>
              : changedUrl ? <p>链接已更改。打开新问卷会清空当前答案。</p>
              : snap ? <p className="meta"><strong>{snap.title || '未读到标题'}</strong> · {PLATFORMS[snap.platform] || PLATFORMS.unknown} · {collection} · {needsLogin ? '请在问卷窗口登录，再点“刷新”。' : snap.login === 'logged_in' ? '已登录' : '登录状态待确认'}</p>
-             : <p className="muted">支持腾讯文档、腾讯问卷、问卷星、金数据和 WPS 表单。需要登录或验证时，请在新窗口完成。</p>}
+             : <p className="muted">已支持腾讯文档、腾讯问卷、问卷星、金数据和 WPS 表单</p>}
           </div>
         </section>
         <section className="card answers">
@@ -261,7 +331,7 @@ function App() {
               </g>
             </svg>
             <strong>{!snap ? '打开问卷后，题目会显示在这里' : unavailable ? collection : '还没读到题目'}</strong>
-            <span className="muted">{!snap ? '退出助手后，填写的答案会清空。' : !unavailable && '请在问卷窗口确认能看到题目，再点“刷新”。'}</span>
+            <span className="muted">{!snap ? '退出助手后，未保存的答案会清空' : !unavailable && '请在问卷窗口确认能看到题目，再点“刷新”。'}</span>
           </div>}
           <fieldset disabled={locked} onChange={() => setPlanError('')}>
 {snap?.fields?.length ? <table><thead><tr><th>题目</th><th>类型</th><th>你的答案</th></tr></thead><tbody>
@@ -344,7 +414,7 @@ function App() {
           }}>确认开启</button>
         </div>
       </dialog>
-      <style>{css + dropdownCss + appearance}</style>
+      <style>{css + dropdownCss + appearance + draftCss}</style>
     </div>
   );
 }

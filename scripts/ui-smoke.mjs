@@ -198,7 +198,8 @@ try {
   console.log('LOADS', loads, 'SUBMISSIONS', JSON.stringify(submissions));
   const s = submissions[0];
   if (submissions.length === 1 && s.name === '集成测试用户' && s.phone === '13800000001' && s.count === '1' && s.tags === '甲,丙' && s.agree === true && /当前状态：提交成功/.test(body)) {
-    await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('打开问卷')).click()`);
+    await waitFor(`!!document.querySelector('.link form .primary:enabled')`, 'plan finished');
+    await ev(`document.querySelector('.link form .primary').click()`);
     await waitFor(`document.body.innerText.split('已打开：').length >= 3`, 'second open');
     if (await ev(`[...document.querySelectorAll('label.check')].find(l=>l.textContent.includes('自动提交')).querySelector('input').checked`)) {
       throw new Error('new form inherited submission permission');

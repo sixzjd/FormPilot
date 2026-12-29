@@ -83,6 +83,10 @@ jobs:
           CSC_LINK: ''
           CSC_KEY_PASSWORD: ''
         run: pnpm run package:win
+      - name: Test draft files in the packaged Windows app
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: node scripts/draft-smoke.mjs release/win-unpacked/FormPilot.exe
       - name: Test the packaged Windows app against a local form
         if: runner.os == 'Windows'
         timeout-minutes: 4

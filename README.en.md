@@ -23,7 +23,7 @@ Download the app from the [Releases page](https://github.com/sixzjd/FormPilot/re
 | Windows x64 | Download the file ending in `-x64.exe` and double-click it. |
 | macOS (Apple M-series) | Open the `.dmg` and drag `FormPilot.app` into Applications. |
 
-This version is `0.1.2`. The macOS app is ad hoc signed and has not been notarized by Apple. The Windows app is unsigned. We recommend submitting manually on your first run.
+This version is `0.1.3`. The macOS app is ad hoc signed and has not been notarized by Apple. The Windows app is unsigned. We recommend submitting manually on your first run.
 
 1. **Open the form.** Paste the respondent link or a message containing it. Check the extracted link and click **打开问卷**. If prompted, sign in or complete verification in the new window. Return to the app and click **刷新** to refresh.
 2. **Enter your answers.** Use the progress bar to track your answers and check that the choices match the form. If the page already contains different answers, the app pauses so you can review them.
@@ -67,7 +67,11 @@ The app uses a separate browser profile. You may need to sign in the first time.
 
 **Will my answers still be there when I reopen the app?**
 
-You’ll need to enter them again. The app keeps a local record of submission attempts and refresh counts to avoid repeating actions after a restart. The platform itself may retain drafts or submitted responses.
+Unsaved answers are cleared when you quit. Choose **草稿 → 保存** in the top-right corner of the form link card or press `⌘S` on Mac or `Ctrl+S` on Windows. Choose a location the first time. Subsequent saves update that file. Use **另存为…** (`⇧⌘S` on Mac or `Ctrl+Shift+S` on Windows) to save a copy.
+
+Choose **草稿 → 打开…** (`⌘O` on Mac or `Ctrl+O` on Windows), check the link, then click **打开问卷**. FormPilot restores answers when the form, questions and choices match. Review agreements, submission permissions and timing again. The JSON file contains the URL, questions and answers in plain text. Keep it private.
+
+The app keeps a local record of submission attempts and refresh counts to avoid repeating actions after a restart. The platform itself may retain drafts or submitted responses.
 
 **What if the link won’t open?**
 

@@ -1,3 +1,4 @@
+import { installDraftFiles } from './draftFiles.js';
 import { browserChoices, preference, clearBrowserData } from './browserSettings.js';
 import { installAppMenu } from './appMenu.js';
 import { formEntryUrl } from '@gah/browser-driver';
@@ -230,6 +231,7 @@ app.whenReady().then(async () => {
   };
   nativeTheme.on('updated', syncColors);
   mainWindow.once('closed', () => nativeTheme.off('updated', syncColors));
+  installDraftFiles(mainWindow);
   installAppMenu(mainWindow, LOCAL_TEST);
   void mainWindow.loadFile(join(__dirname, 'renderer', 'index.html'));
   app.on('window-all-closed', () => app.quit());
